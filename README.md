@@ -6,7 +6,7 @@ This Home Assistant add-on allows you to integrate your Homely devices with Home
 
 - Automatic discovery and creation of Homely devices in Home Assistant
 - Real-time state updates through WebSocket connection
-- Persistent device information storage using SQLite
+- Warns in the log when Homely sends something the add-on doesn't know
 - Easy configuration through the Home Assistant UI
 - Supports various Homely devices including:
   - Sensors
@@ -30,7 +30,7 @@ This Home Assistant add-on allows you to integrate your Homely devices with Home
     https://github.com/olebor/Homely-HA-Addon
    ```
 
-2. Install the "Homely-HA-Addon" add-on from the Add-on Store
+2. Install the "Homely MQTT Bridge" add-on from the Add-on Store
 
 3. Configure the add-on (see Configuration section below)
 
@@ -41,14 +41,12 @@ This Home Assistant add-on allows you to integrate your Homely devices with Home
 Configure the add-on through the Home Assistant UI by setting the following options:
 
 ```yaml
-homely:
-  username: "your.email@example.com"
-  password: "your-homely-password"
-mqtt:
-  host: "core-mosquitto" # Use this if using the Mosquitto add-on
-  port: 1883
-  username: "mqtt-user"
-  password: "mqtt-password"
+HOMELY_USER: "your.email@example.com"
+HOMELY_PASSWORD: "your-homely-password"
+MQTT_HOST: "core-mosquitto" # The Mosquitto add-on, a host name, or a url such as mqtts://host:8883
+MQTT_PORT: 1883 # Not used if MQTT_HOST is a url
+MQTT_USER: "mqtt-user"
+MQTT_PASSWORD: "mqtt-password"
 ```
 
 ## Supported Devices
@@ -86,6 +84,19 @@ To view detailed logs:
 1. Go to the add-on page in Home Assistant
 2. Click on the "Log" tab
 3. Look for any error messages or warnings
+
+### The alarm panel is unavailable
+
+The alarm panel is shown as unavailable when the add-on can't tell the current alarm state, so that an old "disarmed" never looks current. This happens when:
+
+- the add-on is stopped or has just started
+- the add-on has lost its connection to the MQTT broker
+- three polls of Homely in a row have failed (about 15 minutes)
+- Homely sends an alarm state the add-on doesn't know
+
+### Messages marked `[API change]`
+
+These mean that Homely sent something the add-on doesn't know, such as a new alarm state or a new sensor value. Each one is logged once a day at most. They contain names and types only, not values, user names, ids or codes, so you can paste them into a [GitHub issue](https://github.com/olebor/Homely-HA-Addon/issues). Other log lines have not been cleaned in the same way.
 
 ## Contributing
 
