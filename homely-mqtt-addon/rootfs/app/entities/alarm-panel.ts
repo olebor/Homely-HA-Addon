@@ -13,7 +13,7 @@ const MAX_FAILED_POLLS = 3;
 
 const panels = new Map<string, Panel>();
 const failedPolls = new Map<string, number>();
-const lastRaw = new Map<string, unknown>();
+const lastLogged = new Map<string, string>();
 
 /**
  * Publish an alarm state. A state the bridge doesn't know makes the panel
@@ -22,34 +22,54 @@ const lastRaw = new Map<string, unknown>();
  */
 function publishAlarmState(locationId: string, panel: Panel, raw: unknown) {
   const state = toHomeAssistantAlarmState(raw);
-  if (!lastRaw.has(locationId) || lastRaw.get(locationId) !== raw) {
-    lastRaw.set(locationId, raw);
-    logger.info(
-      `Alarm state from Homely: ${safeName(raw)} -> ${state ?? 'unavailable'}`
-    );
-  }
   if (state) {
     publish(panel.state_topic, state);
     publish(panel.availability_topic, 'online');
   } else {
-    reportApiChange(
-      `alarm:${raw}`,
-      `Unknown alarm state "${safeName(raw)}"; the alarm panel is shown as unavailable until a known state arrives`
-    );
     publish(panel.availability_topic, 'offline');
     publish(panel.state_topic, STATE_UNKNOWN);
   }
   failedPolls.set(locationId, 0);
   bridgeReady();
+
+  const name = safeName(raw);
+  if (lastLogged.get(locationId) !== name) {
+    lastLogged.set(locationId, name);
+    logger.info(
+      `Alarm state from Homely: ${name} -> ${state ?? 'unavailable'}`
+    );
+  }
+  if (!state) {
+    reportApiChange(
+      `Unknown alarm state "${name}"; the alarm panel is shown as unavailable until a known state arrives`
+    );
+  }
 }
 
-/** Alarm state from a poll whose request was sent at `requestedAt`. */
+/**
+ * Register the panel of a location that hasn't been polled yet. It is marked
+ * unavailable, because its retained state is from an earlier run.
+ */
+export function addAlarmPanel(locationId: string, panel: Panel) {
+  panels.set(locationId, panel);
+  publish(panel.availability_topic, 'offline');
+}
+
+/**
+ * Alarm state from a poll.
+ * @param locationId
+ * @param panel undefined to use the one already known for the location, if any
+ * @param raw
+ * @param requestedAt when the request was sent
+ */
 export function alarmStateFromPoll(
   locationId: string,
-  panel: Panel,
+  panel: Panel | undefined,
   raw: unknown,
   requestedAt: number
 ) {
+  panel ??= panels.get(locationId);
+  if (!panel) return;
   panels.set(locationId, panel);
   if (isOutdated(panel.state_topic, requestedAt)) {
     logger.debug('Skipping polled alarm state; the websocket has a newer one');
@@ -59,13 +79,26 @@ export function alarmStateFromPoll(
   publishAlarmState(locationId, panel, raw);
 }
 
-/** Alarm state from the websocket. */
-export function alarmStateFromSocket(locationId: string, raw: unknown) {
-  const panel = panels.get(locationId);
-  if (!panel) {
-    logger.warn('[WS] Alarm state received for a location without a gateway');
-    return;
+/**
+ * Alarm state from the websocket.
+ * @param eventLocationId the location named in the event
+ * @param socketLocationId the location the websocket was opened for, used if
+ * the event doesn't name one we know
+ * @param raw
+ */
+export function alarmStateFromSocket(
+  eventLocationId: unknown,
+  socketLocationId: string,
+  raw: unknown
+) {
+  let locationId = socketLocationId;
+  if (typeof eventLocationId === 'string' && panels.has(eventLocationId)) {
+    locationId = eventLocationId;
+  } else {
+    reportApiChange('Websocket alarm event has no known location');
   }
+  const panel = panels.get(locationId);
+  if (!panel) return;
   markLive(panel.state_topic);
   publishAlarmState(locationId, panel, raw);
 }

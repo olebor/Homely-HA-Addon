@@ -3,7 +3,12 @@ import config from 'config';
 import { errorSummary, logger } from './utils/logger';
 import { home, listenToSocket, locations } from './homely/api';
 import { init } from './db/init';
-import { alarmPanelsOffline, alarmPollFailed } from './entities/alarm-panel';
+import {
+  addAlarmPanel,
+  alarmPanelsOffline,
+  alarmPollFailed,
+} from './entities/alarm-panel';
+import { panelTopics } from './entities/gateway';
 import { scheduleJob } from 'node-schedule';
 import { HomelyFeature } from './db';
 import { mqttClient, stopMqtt } from './utils/mqtt';
@@ -27,7 +32,11 @@ const CATCH_UP_INTERVAL_MS = 60_000;
 /** Fetch and publish everything for a location. */
 async function refresh(locationId: string) {
   const requestedAt = Date.now();
-  await updateAndCreateEntities(await home(locationId), requestedAt);
+  await updateAndCreateEntities(
+    await home(locationId),
+    requestedAt,
+    locationId
+  );
 }
 
 async function runLocation(locationId: string) {
@@ -104,6 +113,9 @@ async function main() {
   );
   logger.info(`Loaded ${homes.length} homes`);
 
+  for (const { locationId, gatewayserial } of homes) {
+    if (gatewayserial) addAlarmPanel(locationId, panelTopics(gatewayserial));
+  }
   // Separately, so that a problem with one location doesn't affect the others
   for (const { locationId } of homes) {
     runLocation(locationId).catch((err) =>

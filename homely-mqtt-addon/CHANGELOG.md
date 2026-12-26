@@ -8,7 +8,7 @@ Entities, topics, ids and options are unchanged.
 
 - The alarm panel is now **unavailable** when the current alarm state isn't known: while the add-on is stopped or starting, after three failed polls in a row, and when Homely sends an unknown alarm state. Before, it kept showing the last state, such as "disarmed". Check automations that react to the alarm panel becoming available or unavailable.
 - While the system is being armed, the alarm panel shows **arming** instead of **pending**. Automations that wait for `pending` in that case need to be changed. `pending` is still used for a pending alarm.
-- The alarm panel no longer has arm buttons. They never did anything, because Homely can only be read. Actions that try to arm it now fail instead of being ignored.
+- The alarm panel no longer has arm buttons. They never did anything, because Homely can only be read. Actions that try to arm it now fail instead of being ignored. The buttons may stay until Home Assistant is restarted.
 - The retained topic `homely/notice` now tells whether the add-on is running.
 
 ### Fixed

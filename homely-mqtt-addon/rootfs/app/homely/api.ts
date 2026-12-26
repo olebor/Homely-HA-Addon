@@ -30,7 +30,9 @@ async function get<T>(path: string, label: string): Promise<T> {
     }
     if (res.status >= 400) {
       // The body can contain user and location ids, so it is left out
-      throw new Error(`Homely ${label} request failed with status ${res.status}`);
+      throw new Error(
+        `Homely ${label} request failed with status ${res.status}`
+      );
     }
     return await readJson<T>(res, label);
   }
@@ -59,7 +61,6 @@ function watchEventNames(socket: SocketIOClient.Socket) {
     const name = packet.data?.[0];
     if (name !== 'event') {
       reportApiChange(
-        `socket-event:${name}`,
         `Unknown websocket message "${safeName(name)}"; it is ignored`
       );
     }

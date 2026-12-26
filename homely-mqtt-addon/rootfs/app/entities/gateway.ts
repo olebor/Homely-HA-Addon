@@ -11,6 +11,12 @@ const configTopic =
 const stateTopic =
   config.get<Config['mqtt']>('mqtt').topicPrefixes?.config ?? 'homely';
 
+/** Topics of the alarm panel for a gateway serial number. */
+export const panelTopics = (gatewayserial: string) => ({
+  availability_topic: `${stateTopic}/${gatewayserial}/availability`,
+  state_topic: `${stateTopic}/${gatewayserial}/armed/state`,
+});
+
 /**
  * Create the gateway (alarm-panel) device
  * @param homeData
@@ -39,9 +45,8 @@ export const gateway = (homeData: Home) => {
     device_class: 'alarm_control_panel',
     name: 'Gateway',
     command_topic: `${stateTopic}/${homeData.gatewayserial}/armed/command`,
-    availability_topic: `${stateTopic}/${homeData.gatewayserial}/availability`,
     config_topic: `${configTopic}/alarm_control_panel/${homeData.gatewayserial}/config`,
-    state_topic: `${stateTopic}/${homeData.gatewayserial}/armed/state`,
+    ...panelTopics(homeData.gatewayserial),
   } as HomelyFeature;
   return { device, feature };
 };

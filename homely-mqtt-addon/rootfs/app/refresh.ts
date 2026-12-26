@@ -17,33 +17,47 @@ const isText = (value: unknown) => typeof value === 'string' && value !== '';
  * Publish everything in a response from the home endpoint.
  * @param homeData
  * @param requestedAt when the request was sent
+ * @param requestedLocationId the location that was asked for
  */
 export async function updateAndCreateEntities(
   homeData: Home,
-  requestedAt: number
+  requestedAt: number,
+  requestedLocationId: string
 ) {
   checkHome(homeData);
-  // Topics and unique ids are made from these, so without them we would create
-  // a second alarm panel
-  if (!isText(homeData?.locationId) || !isText(homeData.gatewayserial)) {
-    throw new Error('Homely response has no locationId or gatewayserial');
+  const locationId = isText(homeData?.locationId)
+    ? homeData.locationId
+    : requestedLocationId;
+  // The topics and unique id of the panel are made from the serial number, so
+  // without it we would create a second panel
+  if (!isText(homeData?.gatewayserial)) {
+    alarmStateFromPoll(
+      locationId,
+      undefined,
+      homeData?.alarmState,
+      requestedAt
+    );
+    throw new Error('Homely response has no gatewayserial');
   }
 
   // The alarm state goes first, so that nothing below can delay or stop it
-  const { device: alarmDevice, feature: gatewayFeature } = gateway(homeData);
+  const { device: alarmDevice, feature: gatewayFeature } = gateway({
+    ...homeData,
+    locationId,
+  });
   alarmStateFromPoll(
-    homeData.locationId,
+    locationId,
     gatewayFeature,
     homeData.alarmState,
     requestedAt
   );
 
-  const devices: Array<Device> = (
-    Array.isArray(homeData.devices) ? homeData.devices : []
-  )
-    .filter((d) => isText(d?.id))
-    .map((d) => ({ ...d, homeId: homeData.locationId }));
-  await createDevices([alarmDevice, ...devices]);
+  await createDevices([alarmDevice]);
+  const devices = await createDevices(
+    (Array.isArray(homeData.devices) ? homeData.devices : [])
+      .filter((d) => isText(d?.id))
+      .map((d) => ({ ...d, homeId: locationId }))
+  );
 
   const discoveredDevices = discover({ ...homeData, devices });
   for (const dev of discoveredDevices) {

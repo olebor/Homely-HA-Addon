@@ -111,7 +111,8 @@ const problem = (message: string) => {
 };
 mqttClient.on('error', (err) => problem(errorSummary(err)));
 mqttClient.on('close', () => {
-  if (!lastProblem && !stopping) problem('Not connected to the broker; retrying');
+  if (!lastProblem && !stopping)
+    problem('Not connected to the broker; retrying');
 });
 mqttClient.on('connect', () => {
   lastProblem = undefined;

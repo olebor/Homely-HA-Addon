@@ -37,11 +37,10 @@ export async function handleEvent(event: any, socketLocationId: string) {
         locationId: 'string',
         state: 'string',
       });
-      alarmStateFromSocket(data?.locationId ?? socketLocationId, data?.state);
+      alarmStateFromSocket(data?.locationId, socketLocationId, data?.state);
       return;
     default:
       reportApiChange(
-        `event:${event?.type}`,
         `Unknown websocket event type "${safeName(event?.type)}"; it is ignored`
       );
   }
@@ -75,10 +74,13 @@ async function handleChange(deviceId: string, change: any) {
     );
     return;
   }
-  // Text can be anything (lock events, for example), so it is not logged
+  // Anything else, such as the text of a lock event, could be private
+  const loggable = typeof value === 'boolean' || feature.format === 'number';
   logger.info(
     `[WS] Updating state for ${feature.name}` +
-      (typeof value === 'string' ? '' : ` to ${value}`)
+      (loggable && typeof value !== 'object' && typeof value !== 'string'
+        ? ` to ${value}`
+        : '')
   );
   markLive(feature.state_topic);
   publish(feature.state_topic, value);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import {
+  addAlarmPanel,
   alarmPanelsOffline,
   alarmPollFailed,
   alarmStateFromPoll,
@@ -10,7 +11,10 @@ import { toHomeAssistantAlarmState } from '../models/alarm-state';
 import { resetApiChanges } from '../utils/api-changes';
 import { recordLog, recordMqtt } from './helpers';
 
-const panel = { state_topic: 'panel/state', availability_topic: 'panel/online' };
+const panel = {
+  state_topic: 'panel/state',
+  availability_topic: 'panel/online',
+};
 const poll = (raw: unknown, requestedAt = Date.now() + 1) =>
   alarmStateFromPoll('loc', panel, raw, requestedAt);
 
@@ -44,19 +48,28 @@ test('maps every known alarm state', () => {
 });
 
 test('does not map anything else', () => {
-  for (const raw of ['NEW', 'disarmed', '', 'constructor', null, undefined, 1, {}]) {
+  for (const raw of [
+    'NEW',
+    'disarmed',
+    '',
+    'constructor',
+    null,
+    undefined,
+    1,
+    {},
+  ]) {
     assert.equal(toHomeAssistantAlarmState(raw), undefined);
   }
 });
 
 for (const [source, send] of [
   ['poll', poll],
-  ['websocket', (raw: unknown) => alarmStateFromSocket('loc', raw)],
+  ['websocket', (raw: unknown) => alarmStateFromSocket('loc', 'loc', raw)],
 ] as const) {
   test(`an unknown state from the ${source} replaces an old disarmed`, () => {
     poll('DISARMED');
     assert.deepEqual(shown(), ['disarmed', 'online']);
-    for (const raw of ['ARMED_SOMEHOW', undefined, null]) {
+    for (const raw of ['ARMED_SOMEHOW', undefined, null, { toString: 1 }]) {
       send(raw);
       assert.deepEqual(shown(), ['None', 'offline']);
     }
@@ -64,6 +77,20 @@ for (const [source, send] of [
     assert.deepEqual(shown(), ['armed_away', 'online']);
   });
 }
+
+test('a panel that has not been polled in this run is unavailable', () => {
+  addAlarmPanel('other', {
+    state_topic: 'b/state',
+    availability_topic: 'b/online',
+  });
+  poll('DISARMED');
+  assert.equal(mqtt.last('b/online'), 'offline');
+});
+
+test('logs an object once', () => {
+  for (let i = 0; i < 5; i++) poll({ mode: 'x' });
+  assert.equal(log.lines.length, 2);
+});
 
 test('logs the raw value of an unknown state once', () => {
   for (let i = 0; i < 5; i++) poll('ARMED_SOMEHOW');
@@ -74,7 +101,7 @@ test('logs the raw value of an unknown state once', () => {
 test('a poll does not overwrite a newer websocket state', () => {
   poll('DISARMED');
   const requestedAt = Date.now() - 10;
-  alarmStateFromSocket('loc', 'ARMED_AWAY');
+  alarmStateFromSocket('loc', 'loc', 'ARMED_AWAY');
   poll('DISARMED', requestedAt);
   assert.deepEqual(shown(), ['armed_away', 'online']);
   poll('DISARMED');

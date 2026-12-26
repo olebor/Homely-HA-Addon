@@ -12,6 +12,7 @@ export type HomelyLocation = {
   role: string;
   userId: string;
   locationId: string;
+  gatewayserial?: string;
 };
 
 /**

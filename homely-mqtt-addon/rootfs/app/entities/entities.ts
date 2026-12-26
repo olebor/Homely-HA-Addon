@@ -1,5 +1,5 @@
 import { HomelyFeature } from '../db';
-import { logger } from '../utils/logger';
+import { errorSummary, logger } from '../utils/logger';
 import { InferCreationAttributes } from 'sequelize';
 
 /**
@@ -43,7 +43,7 @@ export const getAndCreateEntities = async (
       if (allSame) {
         logger.debug(`Nothing changed for ${feature.name}`);
       } else {
-        logger.info(`Change detected for ${feature.name}, updating...`);
+        logger.debug(`Change detected for ${feature.name}, updating...`);
         logger.debug({ existingJson, feature });
         await exists.update({ ...feature, published: false });
         await exists.save();
@@ -55,7 +55,7 @@ export const getAndCreateEntities = async (
         ${JSON.stringify(feature, null, 2)}`);
         await HomelyFeature.create(feature);
       } catch (ex) {
-        logger.error(ex);
+        logger.error(`Could not store ${feature.name}: ${errorSummary(ex)}`);
       }
     }
   }

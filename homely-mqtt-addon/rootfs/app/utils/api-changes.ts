@@ -8,49 +8,47 @@ import { logger } from './logger';
  * the one exception), so users can paste them into a public issue.
  */
 
-/** The same finding is logged again after this long, so it survives log rotation. */
+/** Findings are logged again after this long, so they survive log rotation. */
 const REPEAT_AFTER_MS = 24 * 60 * 60 * 1000;
-/** Upper bound on distinct findings, in case Homely starts sending random names. */
+/** Most findings to log in that time, in case Homely starts sending random names. */
 const MAX_FINDINGS = 200;
 
 const PREFIX = '[API change]';
 
-const lastReported = new Map<string, number>();
+let since = -Infinity;
+const reported = new Set<string>();
 /** Per device: the states that have had a value since the bridge started. */
 const seenStates = new Map<string, Set<string>>();
 
 /** For tests. */
 export function resetApiChanges() {
-  lastReported.clear();
+  reported.clear();
   seenStates.clear();
 }
 
-/** Log a finding as a warning, at most once per day for each key. */
-export function reportApiChange(key: string, message: string) {
-  const now = Date.now();
-  const last = lastReported.get(key);
-  if (last !== undefined && now - last < REPEAT_AFTER_MS) return;
-  if (last === undefined && lastReported.size >= MAX_FINDINGS) {
-    if (lastReported.size === MAX_FINDINGS) {
-      lastReported.set('too-many', now);
-      logger.warn(`${PREFIX} Too many different findings; ignoring new ones`);
-    }
-    return;
-  }
-  lastReported.set(key, now);
-  logger.warn(`${PREFIX} ${message}`);
+/** Log a finding as a warning, unless the same one was logged recently. */
+export function reportApiChange(message: string) {
+  if (Date.now() - since >= REPEAT_AFTER_MS) reported.clear();
+  if (reported.size === 0) since = Date.now();
+  if (reported.has(message) || reported.size > MAX_FINDINGS) return;
+  reported.add(message);
+  logger.warn(
+    reported.size > MAX_FINDINGS
+      ? `${PREFIX} Too many different findings; the rest are not logged`
+      : `${PREFIX} ${message}`
+  );
 }
 
 /**
- * Make a name from the API safe to share: a short single word, without long
- * numbers or ids. Anything else could be a person, a place or a code.
+ * Make a name from the API safe to share: a short single word, without ids or
+ * long numbers. Anything else could be a person, a place, a token or a code.
  */
 export function safeName(raw: unknown): string {
   if (typeof raw !== 'string') return `<${typeName(raw)}>`;
-  if (!/^[\w.\-]{1,64}$/.test(raw)) return `<${raw.length} characters>`;
+  if (!/^[\w-]{1,40}$/.test(raw)) return `<${raw.length} characters>`;
   return raw
-    .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '<id>')
-    .replace(/[0-9a-f]*\d{4,}[0-9a-f]*/gi, '<number>');
+    .replace(/[0-9a-f]{8,}/gi, (hex) => (/\d/.test(hex) ? '<number>' : hex))
+    .replace(/\d[\d_-]{2,}\d/g, '<number>');
 }
 
 export function typeName(value: unknown): string {
@@ -99,18 +97,16 @@ export function checkState(feature: unknown, state: unknown, value: unknown) {
   if (expected === undefined) {
     if (!isKnownUnmapped(name)) {
       reportApiChange(
-        `state:${name}`,
-        `Unknown state "${safeName(feature)}.${safeName(state)}" (type ${actual}); it is not sent to Home Assistant`
+        `Unknown state "${safeName(feature)}.${safeName(
+          state
+        )}" (type ${actual}); it is not sent to Home Assistant`
       );
     }
     return;
   }
   // null means "no value yet" and is normal
   if (actual !== expected && actual !== 'null') {
-    reportApiChange(
-      `type:${name}:${actual}`,
-      `State "${name}" has type ${actual}, expected ${expected}`
-    );
+    reportApiChange(`State "${name}" has type ${actual}, expected ${expected}`);
   }
 }
 
@@ -122,7 +118,6 @@ export function checkFields(where: string, data: unknown, expected: Fields) {
     const actual = typeName(isObject(data) ? data[field] : undefined);
     if (actual !== type) {
       reportApiChange(
-        `field:${where}.${field}:${actual}`,
         actual === 'missing'
           ? `Field "${field}" is missing from ${where}`
           : `Field "${field}" in ${where} has type ${actual}, expected ${type}`
@@ -134,10 +129,7 @@ export function checkFields(where: string, data: unknown, expected: Fields) {
 function checkNewFields(where: string, data: object, known: string[]) {
   for (const field of Object.keys(data)) {
     if (!known.includes(field)) {
-      reportApiChange(
-        `new-field:${where}.${field}`,
-        `New field "${safeName(field)}" in ${where}`
-      );
+      reportApiChange(`New field "${safeName(field)}" in ${where}`);
     }
   }
 }
@@ -156,6 +148,9 @@ const DEVICE_FIELDS: Fields = {
   features: 'object',
 };
 
+/** Not needed by the bridge, so only their type matters. */
+const OPTIONAL_DEVICE_FIELDS = ['serialNumber', 'location', 'modelId'];
+
 /** Compare a response from the home endpoint with what the bridge expects. */
 export function checkHome(home: unknown) {
   checkFields('home', home, HOME_FIELDS);
@@ -173,10 +168,12 @@ function checkDevice(device: unknown) {
   if (!isObject(device)) return;
   checkNewFields('device', device, [
     ...Object.keys(DEVICE_FIELDS),
-    'serialNumber',
-    'location',
-    'modelId',
+    ...OPTIONAL_DEVICE_FIELDS,
   ]);
+  for (const field of OPTIONAL_DEVICE_FIELDS) {
+    if (device[field] != null)
+      checkFields('device', device, { [field]: 'string' });
+  }
   if (!isObject(device.features)) return;
 
   const present = new Set<string>();
@@ -184,15 +181,15 @@ function checkDevice(device: unknown) {
     const states = isObject(content) ? content.states : undefined;
     if (!isObject(states)) {
       reportApiChange(
-        `states:${feature}`,
-        `Feature "${safeName(feature)}" has no usable "states" (${typeName(states)})`
+        `Feature "${safeName(feature)}" has no usable "states" (${typeName(
+          states
+        )})`
       );
       continue;
     }
     for (const [state, entry] of Object.entries(states)) {
       if (!isObject(entry) || !('value' in entry)) {
         reportApiChange(
-          `value:${feature}.${state}`,
           `State "${safeName(feature)}.${safeName(state)}" has no "value" field`
         );
         continue;
@@ -208,7 +205,6 @@ function checkDevice(device: unknown) {
   for (const name of seen) {
     if (MAPPED.has(name) && !present.has(name)) {
       reportApiChange(
-        `gone:${name}`,
         `State "${name}" no longer has a value for one of the devices; Home Assistant keeps the last one`
       );
     }

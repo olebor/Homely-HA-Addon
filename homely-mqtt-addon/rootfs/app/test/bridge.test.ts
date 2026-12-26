@@ -17,8 +17,14 @@ beforeEach(() => {
 });
 afterEach(() => mock.restoreAll());
 
-const poll = (home: any) => updateAndCreateEntities(home, Date.now() + 1);
-const change = (device: string, feature: string, stateName: string, value: any) =>
+const poll = (home: any) =>
+  updateAndCreateEntities(home, Date.now() + 1, 'loc-1');
+const change = (
+  device: string,
+  feature: string,
+  stateName: string,
+  value: any
+) =>
   handleEvent(
     {
       type: 'device-state-changed',
@@ -106,17 +112,51 @@ test('a broken device does not stop the alarm state or other devices', async () 
   home.devices[0].features.battery.states = null;
   delete home.devices[1].features;
   delete home.devices[1].modelName;
+  home.devices[2].location = { floor: 'secret' };
   home.devices.push(null);
   await poll(home);
   assert.equal(mqtt.last('homeassistant/gw-loc-1/armed/state'), 'armed_night');
   assert.equal(mqtt.last('homely/loc-1-lock/battery_voltage/state'), '2.9');
+  assert.match(log.changes().join(), /"location" in device has type object/);
+  assert.doesNotMatch(log.lines.join(), /secret/);
 });
 
 test('a response without a serial number does not create a second panel', async () => {
   const home = exampleHome();
   delete home.gatewayserial;
+  home.locationId = 'loc-new';
   await assert.rejects(poll(home));
   assert.deepEqual(mqtt.published, []);
+});
+
+test('a response without ids still updates the alarm panel we know', async () => {
+  const home = exampleHome('ARMED_AWAY');
+  delete home.gatewayserial;
+  delete home.locationId;
+  await assert.rejects(poll(home));
+  assert.equal(mqtt.last('homeassistant/gw-loc-1/armed/state'), 'armed_away');
+});
+
+test('an alarm event with an unexpected location is still used', async () => {
+  for (const [i, locationId] of [1, '', 'other', {}, undefined].entries()) {
+    const state = i % 2 ? 'DISARMED' : 'ARMED_AWAY';
+    await handleEvent(
+      { type: 'alarm-state-changed', data: { locationId, state } },
+      'loc-1'
+    );
+    assert.equal(
+      mqtt.last('homeassistant/gw-loc-1/armed/state'),
+      state.toLowerCase()
+    );
+  }
+  assert.equal(log.lines.filter((l) => /no known location/.test(l)).length, 1);
+});
+
+test('does not log private values of a changed type', async () => {
+  for (const value of [['secret'], { a: 'secret' }, 'secret', 4711]) {
+    await change('lock', 'report', 'event', value);
+  }
+  assert.doesNotMatch(log.lines.join(), /secret|4711/);
 });
 
 test('unexpected websocket events are reported without their content', async () => {
@@ -139,6 +179,9 @@ test('unexpected websocket events are reported without their content', async () 
 });
 
 test('accepts a broker host name or url', () => {
-  assert.equal(brokerUrl('core-mosquitto', '1883'), 'mqtt://core-mosquitto:1883');
+  assert.equal(
+    brokerUrl('core-mosquitto', '1883'),
+    'mqtt://core-mosquitto:1883'
+  );
   assert.equal(brokerUrl('mqtts://broker:8883', '1883'), 'mqtts://broker:8883');
 });

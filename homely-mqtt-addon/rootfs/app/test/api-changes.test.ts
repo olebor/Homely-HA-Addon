@@ -27,7 +27,10 @@ const findings = (change: (home: any) => void) => {
 };
 
 test('a normal response gives no findings', () => {
-  assert.deepEqual(findings(() => undefined), []);
+  assert.deepEqual(
+    findings(() => undefined),
+    []
+  );
 });
 
 test('null values and an empty location are normal', () => {
@@ -36,19 +39,58 @@ test('null values and an empty location are normal', () => {
     h.devices = h.devices.slice(0, 1);
   });
   assert.deepEqual(found, []);
-  assert.deepEqual(findings((h) => (h.devices = [])), []);
+  assert.deepEqual(
+    findings((h) => (h.devices = [])),
+    []
+  );
 });
 
 const cases: Array<[string, (home: any) => void, RegExp]> = [
-  ['new state', (h) => (h.devices[0].features.alarm.states.glass = { value: 'secret' }), /"alarm.glass" \(type string\)/],
-  ['new feature', (h) => (h.devices[0].features.siren = { states: { on: { value: true } } }), /"siren.on" \(type boolean\)/],
-  ['changed type', (h) => (h.devices[0].features.battery.states.voltage.value = 'secret'), /"battery.voltage" has type string, expected number/],
-  ['missing alarm state', (h) => delete h.alarmState, /"alarmState" is missing from home/],
-  ['missing online', (h) => delete h.devices[0].online, /"online" is missing from device/],
-  ['missing features', (h) => delete h.devices[0].features, /"features" is missing from device/],
-  ['missing states', (h) => (h.devices[0].features.battery.states = null), /"battery" has no usable "states"/],
-  ['missing value', (h) => (h.devices[0].features.battery.states.low = {}), /"battery.low" has no "value"/],
-  ['new field', (h) => (h.devices[0].firmware = 'secret'), /New field "firmware" in device/],
+  [
+    'new state',
+    (h) => (h.devices[0].features.alarm.states.glass = { value: 'secret' }),
+    /"alarm.glass" \(type string\)/,
+  ],
+  [
+    'new feature',
+    (h) => (h.devices[0].features.siren = { states: { on: { value: true } } }),
+    /"siren.on" \(type boolean\)/,
+  ],
+  [
+    'changed type',
+    (h) => (h.devices[0].features.battery.states.voltage.value = 'secret'),
+    /"battery.voltage" has type string, expected number/,
+  ],
+  [
+    'missing alarm state',
+    (h) => delete h.alarmState,
+    /"alarmState" is missing from home/,
+  ],
+  [
+    'missing online',
+    (h) => delete h.devices[0].online,
+    /"online" is missing from device/,
+  ],
+  [
+    'missing features',
+    (h) => delete h.devices[0].features,
+    /"features" is missing from device/,
+  ],
+  [
+    'missing states',
+    (h) => (h.devices[0].features.battery.states = null),
+    /"battery" has no usable "states"/,
+  ],
+  [
+    'missing value',
+    (h) => (h.devices[0].features.battery.states.low = {}),
+    /"battery.low" has no "value"/,
+  ],
+  [
+    'new field',
+    (h) => (h.devices[0].firmware = 'secret'),
+    /New field "firmware" in device/,
+  ],
 ];
 for (const [name, change, expected] of cases) {
   test(`reports ${name} once, without the value`, () => {
@@ -70,7 +112,14 @@ test('reports a state that stops having a value', () => {
 });
 
 test('survives anything', () => {
-  for (const home of [null, undefined, [], 'text', 1, { devices: [null, 1, {}] }]) {
+  for (const home of [
+    null,
+    undefined,
+    [],
+    'text',
+    1,
+    { devices: [null, 1, {}] },
+  ]) {
     checkHome(home);
   }
 });
@@ -88,15 +137,30 @@ test('repeats a finding after a day', () => {
 });
 
 test('limits the number of findings', () => {
-  for (let i = 0; i < 1000; i++) reportApiChange(`key ${i}`, 'x');
+  for (let i = 0; i < 1000; i++) reportApiChange(`finding ${i}`);
   assert.equal(log.changes().length, 201);
 });
 
 test('hides names that could be private', () => {
   assert.equal(safeName('ARMED_STAY'), 'ARMED_STAY');
   assert.equal(safeName('code_123456'), 'code_<number>');
-  assert.equal(safeName('00000000-aaaa-bbbb-cccc-000000000000'), '<id>');
-  for (const raw of ['First Last', 'me@example.com', 'x'.repeat(65), 'a\nb']) {
+  assert.equal(safeName('mf415'), 'mf415');
+  for (const raw of [
+    '00000000-aaaa-bbbb-cccc-000000000000',
+    'A1B2C3D4E5F6',
+    'x12-34-56-78',
+  ]) {
+    assert.match(safeName(raw), /<number>/);
+    assert.doesNotMatch(safeName(raw), /\d{2}/);
+  }
+  for (const raw of [
+    'a.b',
+    'eyJhbGciOiJIUzI1NiJ9.eyJzdWIi',
+    'First Last',
+    'me@example.com',
+    'x'.repeat(65),
+    'a\nb',
+  ]) {
     assert.match(safeName(raw), /^<\d+ characters>$/);
   }
   assert.equal(safeName({ a: 1 }), '<object>');

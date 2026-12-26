@@ -44,9 +44,7 @@ class Authentication {
       logger.error(
         'Token payload from Homely is missing required fields (access_token, expires_in, refresh_token)'
       );
-      throw new PermanentError(
-        'Homely auth returned malformed token payload'
-      );
+      throw new PermanentError('Homely auth returned malformed token payload');
     }
     token.exp = expiresAt(token.expires_in);
     this.token = token;
@@ -122,7 +120,9 @@ class Authentication {
         return await this.refreshToken(this.token.refresh_token);
       } catch (err) {
         logger.warn(
-          `Refresh token failed; falling back to full re-auth: ${errorSummary(err)}`
+          `Refresh token failed; falling back to full re-auth: ${errorSummary(
+            err
+          )}`
         );
       }
     }

@@ -21,7 +21,8 @@ export interface RetryOptions {
   isRetryable?: (err: unknown) => boolean;
 }
 
-export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+export const sleep = (ms: number) =>
+  new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Vary a delay by up to 20% either way. */
 export const withJitter = (ms: number) =>

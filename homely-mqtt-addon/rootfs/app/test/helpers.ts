@@ -29,9 +29,11 @@ export function recordLog() {
   const lines: string[] = [];
   for (const level of ['info', 'warn', 'error', 'fatal'] as const) {
     mock.method(logger, level, (...args: unknown[]) => {
-      lines.push(`${level} ${args
-        .map((a) => (typeof a === 'string' ? a : JSON.stringify(a)))
-        .join(' ')}`);
+      lines.push(
+        `${level} ${args
+          .map((a) => (typeof a === 'string' ? a : JSON.stringify(a)))
+          .join(' ')}`
+      );
     });
   }
   return {
