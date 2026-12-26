@@ -15,7 +15,7 @@ for name in HOMELY_USER HOMELY_PASSWORD MQTT_HOST; do
 done
 
 # Log environment variables for debugging (excluding passwords, also in a url)
-bashio::log.info "MQTT_HOST: $(sed -E 's#://.*@#://#' <<< "${MQTT_HOST}")"
+bashio::log.info "MQTT_HOST: $(sed -E 's#^(.*://)?.*@#\1#' <<< "${MQTT_HOST}")"
 bashio::log.info "MQTT_PORT: ${MQTT_PORT}"
 bashio::log.info "Starting Homely MQTT Bridge..."
 
