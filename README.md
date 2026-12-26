@@ -43,7 +43,7 @@ Configure the add-on through the Home Assistant UI by setting the following opti
 ```yaml
 HOMELY_USER: "your.email@example.com"
 HOMELY_PASSWORD: "your-homely-password"
-MQTT_HOST: "core-mosquitto" # The Mosquitto add-on, a host name, or a url such as mqtts://host:8883
+MQTT_HOST: "core-mosquitto" # The Mosquitto add-on, a host name, or a url such as mqtts://host:8883. Keep the user and password out of it
 MQTT_PORT: 1883 # Not used if MQTT_HOST is a url
 MQTT_USER: "mqtt-user"
 MQTT_PASSWORD: "mqtt-password"

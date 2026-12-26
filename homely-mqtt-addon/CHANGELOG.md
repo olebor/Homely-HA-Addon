@@ -30,7 +30,7 @@ Entities, topics, ids and options are unchanged.
 
 - New: lines marked `[API change]` tell when Homely sends an alarm state, event, kind of sensor, field or type the add-on doesn't know.
 - New: MQTT connection problems, and changes of the alarm state.
-- Access tokens, user names, lock events and whole messages are no longer logged.
+- Access tokens, user names, the text of lock events and whole messages are no longer logged.
 - One line for each poll instead of one for each sensor.
 
 ### Packaging
