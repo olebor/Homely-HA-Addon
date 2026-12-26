@@ -41,10 +41,13 @@ export const publishEntityChanges = (
 /**
  * Publishes a value to MQTT. Converts boolean values to ON/OFF to work out of the box with Home Assistant.
  * Anything that isn't a plain value is ignored; the API-change check reports it.
+ * So is everything while the broker is away: the client would queue it, and send
+ * old states, such as a triggered alarm, much later. Reconnecting starts a poll.
  * @param stateTopic
  * @param value
  */
 export const publish = (stateTopic: string, value: unknown) => {
+  if (!mqttClient.connected) return;
   if (!['string', 'number', 'boolean'].includes(typeof value)) return;
   if (typeof value === 'boolean') {
     value = value ? 'ON' : 'OFF';

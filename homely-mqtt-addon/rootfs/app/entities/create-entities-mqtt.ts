@@ -77,7 +77,7 @@ export const createEntitiesMqtt = async () => {
     },
   });
   for await (const { value: d, done } of staggerEntities(newFeatures)) {
-    if (done) break;
+    if (done || !mqttClient.connected) break;
     const mqttPayload = discoveryPayload(d);
     logger.debug(`Creating home assistant entity:
       

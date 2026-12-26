@@ -20,4 +20,5 @@ export const errorSummary = (err: unknown): string =>
   String(err instanceof Error ? err.message : err)
     .replace(/Bearer(\s|%20)*[^\s&"]+/gi, 'Bearer <hidden>')
     .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '<id>')
+    .replace(/[\w.~+-]{40,}/g, '<hidden>')
     .slice(0, 200);

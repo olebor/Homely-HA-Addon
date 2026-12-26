@@ -1,7 +1,8 @@
+import { ValidationError } from 'sequelize';
 import { Device } from '../models/home';
 import { HomelyDevice } from '../db';
 import { reportApiChange } from '../utils/api-changes';
-import { errorSummary } from '../utils/logger';
+import { errorSummary, logger } from '../utils/logger';
 
 /**
  * Create (new) devices in the database
@@ -13,13 +14,16 @@ export const createDevices = async (devices: Array<Device>) => {
   for (const device of devices) {
     const { online, features, ...rest } = device;
     try {
-      await HomelyDevice.findOrCreate({
-        where: { id: device.id },
-        defaults: rest,
-      });
+      // Not findOrCreate: it uses transactions, which lock the database for
+      // another location
+      if (!(await HomelyDevice.findByPk(device.id))) {
+        await HomelyDevice.create(rest);
+      }
       stored.push(device);
     } catch (err) {
-      reportApiChange(`A device can't be used: ${errorSummary(err)}`);
+      const message = `A device can't be used: ${errorSummary(err)}`;
+      if (err instanceof ValidationError) reportApiChange(message);
+      else logger.error(message);
     }
   }
   return stored;

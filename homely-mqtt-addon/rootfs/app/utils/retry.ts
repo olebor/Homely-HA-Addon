@@ -1,14 +1,13 @@
 import { errorSummary, logger } from './logger';
 
 /**
- * Error that should bypass retry loops. Thrown for non-recoverable upstream
- * failures (bad credentials, malformed responses) so retry helpers fail fast
- * instead of spinning forever.
+ * Homely rejected the login. This can be temporary, but trying a wrong password
+ * often could lock the account, so retries use the longest delay.
  */
-export class PermanentError extends Error {
+export class LoginError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = 'PermanentError';
+    this.name = 'LoginError';
   }
 }
 
@@ -16,9 +15,7 @@ export interface RetryOptions {
   label: string;
   initialDelayMs?: number;
   maxDelayMs?: number;
-  maxAttempts?: number;
   factor?: number;
-  isRetryable?: (err: unknown) => boolean;
 }
 
 export const sleep = (ms: number) =>
@@ -28,17 +25,14 @@ export const sleep = (ms: number) =>
 export const withJitter = (ms: number) =>
   Math.round(ms * (0.8 + Math.random() * 0.4));
 
-const defaultIsRetryable = (err: unknown) => !(err instanceof PermanentError);
-
+/** Call a function until it succeeds. */
 export async function retryWithBackoff<T>(
   fn: () => Promise<T>,
   opts: RetryOptions
 ): Promise<T> {
   const initialDelayMs = opts.initialDelayMs ?? 2_000;
   const maxDelayMs = opts.maxDelayMs ?? 300_000;
-  const maxAttempts = opts.maxAttempts ?? Infinity;
   const factor = opts.factor ?? 2;
-  const isRetryable = opts.isRetryable ?? defaultIsRetryable;
 
   let attempt = 0;
   let delay = initialDelayMs;
@@ -48,21 +42,10 @@ export async function retryWithBackoff<T>(
     try {
       return await fn();
     } catch (err) {
-      if (!isRetryable(err)) {
-        logger.error(
-          { error: errorSummary(err), label: opts.label, attempts: attempt },
-          'permanent error; not retrying'
-        );
-        throw err;
-      }
-      if (attempt >= maxAttempts) {
-        logger.error(
-          { error: errorSummary(err), label: opts.label, attempts: attempt },
-          'giving up after exhausting retries'
-        );
-        throw err;
-      }
-      const waitMs = Math.min(withJitter(delay), maxDelayMs);
+      const waitMs =
+        err instanceof LoginError
+          ? maxDelayMs
+          : Math.min(withJitter(delay), maxDelayMs);
       logger.warn(
         { error: errorSummary(err), label: opts.label, attempt, waitMs },
         'retry attempt failed'

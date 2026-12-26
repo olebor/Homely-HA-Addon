@@ -103,7 +103,7 @@ export function alarmStateFromSocket(
   publishAlarmState(locationId, panel, raw);
 }
 
-/** Mark every panel unavailable, for when the bridge is stopping. */
+/** Mark every panel unavailable, until its next alarm state. */
 export function alarmPanelsOffline() {
   panels.forEach((panel) => publish(panel.availability_topic, 'offline'));
 }
@@ -113,10 +113,12 @@ export function alarmPollFailed(locationId: string) {
   const failed = (failedPolls.get(locationId) ?? 0) + 1;
   failedPolls.set(locationId, failed);
   const panel = panels.get(locationId);
-  if (panel && failed === MAX_FAILED_POLLS) {
-    logger.warn(
-      `${failed} polls in a row have failed; the alarm panel is shown as unavailable until Homely answers again`
-    );
+  if (panel && failed >= MAX_FAILED_POLLS) {
+    if (failed === MAX_FAILED_POLLS) {
+      logger.warn(
+        `${failed} polls in a row have failed; the alarm panel is shown as unavailable until Homely answers again`
+      );
+    }
     publish(panel.availability_topic, 'offline');
   }
 }

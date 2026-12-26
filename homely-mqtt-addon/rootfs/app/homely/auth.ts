@@ -1,11 +1,11 @@
 import fetch from 'node-fetch';
 import { Token } from '../models/token';
 import { errorSummary, logger } from '../utils/logger';
-import { PermanentError } from '../utils/retry';
+import { LoginError } from '../utils/retry';
 import { HTTP_TIMEOUT_MS, readJson } from './http';
 import config from 'config';
 
-const PERMANENT_AUTH_STATUSES = new Set([400, 401, 403]);
+const LOGIN_REJECTED = new Set([400, 401, 403]);
 
 const host = config.get<string>('homely.host');
 const uri = `https://${host}/homely`;
@@ -35,8 +35,8 @@ class Authentication {
     });
     if (res.status >= 400) {
       const message = `Homely auth failed with status ${res.status}: ${res.statusText}`;
-      throw PERMANENT_AUTH_STATUSES.has(res.status)
-        ? new PermanentError(message)
+      throw LOGIN_REJECTED.has(res.status)
+        ? new LoginError(`${message}. Check the user name and password`)
         : new Error(message);
     }
     const token = await readJson<Token>(res, 'auth');
@@ -44,7 +44,7 @@ class Authentication {
       logger.error(
         'Token payload from Homely is missing required fields (access_token, expires_in, refresh_token)'
       );
-      throw new PermanentError('Homely auth returned malformed token payload');
+      throw new Error('Homely auth returned malformed token payload');
     }
     token.exp = expiresAt(token.expires_in);
     this.token = token;

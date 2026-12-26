@@ -4,7 +4,7 @@ import { init } from '../db/init';
 import { handleEvent } from '../homely/handle-event';
 import { updateAndCreateEntities } from '../refresh';
 import { resetApiChanges } from '../utils/api-changes';
-import { brokerUrl } from '../utils/mqtt';
+import { brokerUrl, mqttClient } from '../utils/mqtt';
 import { exampleHome, recordLog, recordMqtt } from './helpers';
 
 let mqtt: ReturnType<typeof recordMqtt>;
@@ -176,6 +176,29 @@ test('unexpected websocket events are reported without their content', async () 
   assert.match(found.join('\n'), /alarm state "NEW_STATE"/);
   assert.doesNotMatch(log.lines.join('\n'), /secret/);
   assert.equal(mqtt.last('homeassistant/gw-loc-1/armed/state'), 'None');
+});
+
+test('nothing is queued while the broker is away', async () => {
+  mqttClient.connected = false;
+  try {
+    await poll(exampleHome('BREACHED', 'loc-3'));
+    assert.deepEqual(mqtt.published, []);
+  } finally {
+    mqttClient.connected = true;
+  }
+  await poll(exampleHome('DISARMED', 'loc-3'));
+  assert.equal(mqtt.last('homeassistant/gw-loc-3/armed/state'), 'disarmed');
+  assert.ok(mqtt.last('homeassistant/alarm_control_panel/gw-loc-3/config'));
+});
+
+test('several locations can be stored at the same time', async () => {
+  await Promise.all(
+    ['loc-4', 'loc-5', 'loc-6'].map((id) => poll(exampleHome('DISARMED', id)))
+  );
+  assert.deepEqual(
+    log.lines.filter((l) => /^(warn|error)/.test(l)),
+    []
+  );
 });
 
 test('accepts a broker host name or url', () => {

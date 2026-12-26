@@ -55,6 +55,7 @@ if (enabled) {
 } else {
   // A mock instance of mqttClient for testing without sending any messages
   mqttClient = {
+    connected: true,
     publish: (
       topic: string,
       message: string | Buffer,
@@ -75,49 +76,57 @@ if (enabled) {
       });
     },
     on: () => mqttClient,
+    removeAllListeners: () => mqttClient,
     end: (_force: boolean, _opts: object, callback?: DoneCallback) =>
       callback?.(),
   } as unknown as MqttClient;
 }
 
 let ready = false;
-let stopping = false;
 
-const publishStatus = (payload: string) =>
+const publishStatus = (payload: string) => {
+  if (!mqttClient.connected) return;
   mqttClient.publish(BRIDGE_STATUS.topic, payload, { qos: 1, retain: true });
+};
 
 /**
  * Announce that the bridge is running. Called whenever a fresh alarm state has
- * been published: before that, the retained one is from an earlier run.
+ * been published: before that, the retained one is from earlier.
  */
 export const bridgeReady = () => {
-  ready = true;
+  ready = mqttClient.connected;
   publishStatus(BRIDGE_STATUS.payload_available);
 };
 
 /** Announce that the bridge is stopping, and disconnect. */
 export const stopMqtt = () =>
   new Promise<void>((resolve) => {
-    stopping = true;
+    mqttClient.removeAllListeners('close');
     publishStatus(BRIDGE_STATUS.payload_not_available);
     mqttClient.end(false, {}, () => resolve());
   });
 
-// Log problems when they change, not on every reconnect attempt
-let lastProblem: string | undefined;
+// The client retries every second, so each problem is logged once an hour at most
+const PROBLEM_INTERVAL_MS = 60 * 60 * 1000;
+const loggedAt = new Map<string, number>();
+let announceConnection = true;
 const problem = (message: string) => {
-  if (message !== lastProblem) logger.warn(`[MQTT] ${message}`);
-  lastProblem = message;
+  const last = loggedAt.get(message) ?? -Infinity;
+  if (Date.now() - last < PROBLEM_INTERVAL_MS) return;
+  loggedAt.set(message, Date.now());
+  announceConnection = true;
+  logger.warn(`[MQTT] ${message}`);
 };
 mqttClient.on('error', (err) => problem(errorSummary(err)));
 mqttClient.on('close', () => {
-  if (!lastProblem && !stopping)
-    problem('Not connected to the broker; retrying');
+  ready = false;
+  problem('Not connected to the broker; retrying');
 });
 mqttClient.on('connect', () => {
-  lastProblem = undefined;
-  logger.info('[MQTT] Connected to the broker');
-  if (ready) publishStatus(BRIDGE_STATUS.payload_available);
+  if (announceConnection) logger.info('[MQTT] Connected to the broker');
+  announceConnection = false;
+  // The last will may not have been sent, for example after a power cut
+  if (!ready) publishStatus(BRIDGE_STATUS.payload_not_available);
 });
 
 export { mqttClient };

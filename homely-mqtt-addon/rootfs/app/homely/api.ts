@@ -24,7 +24,7 @@ async function get<T>(path: string, label: string): Promise<T> {
       headers: { Authorization: `Bearer ${token.access_token}` },
       timeout: HTTP_TIMEOUT_MS,
     });
-    if (res.status === 401 && attempt === 1) {
+    if ([401, 403].includes(res.status) && attempt === 1) {
       authenticator.invalidate(token);
       continue;
     }
@@ -51,20 +51,40 @@ export const locations = () =>
 export const home = (locationId: string) =>
   get<Home>(`/home/${locationId}`, 'home');
 
-/** Report socket.io messages sent under another name than `event`. */
-function watchEventNames(socket: SocketIOClient.Socket) {
+/**
+ * Guard against messages the socket.io client itself can't handle. It throws on
+ * some of them where nothing can catch it, which would stop the process.
+ * Also reports messages sent under another name than `event`.
+ */
+function guardMessages(socket: SocketIOClient.Socket) {
+  const { engine } = socket.io as unknown as {
+    engine: {
+      onPacket: (packet: unknown) => void;
+      onError: (err: Error) => void;
+    };
+  };
+  const onPacket = engine.onPacket;
+  engine.onPacket = function (packet) {
+    try {
+      onPacket.call(this, packet);
+    } catch {
+      this.onError(new Error('message that could not be read'));
+    }
+  };
+
   const internal = socket as unknown as {
     onevent: (packet: { data?: unknown[] }) => void;
   };
-  const original = internal.onevent;
+  const onevent = internal.onevent;
   internal.onevent = function (packet) {
     const name = packet.data?.[0];
     if (name !== 'event') {
       reportApiChange(
         `Unknown websocket message "${safeName(name)}"; it is ignored`
       );
+      return;
     }
-    original.call(this, packet);
+    onevent.call(this, packet);
   };
 }
 
@@ -93,7 +113,7 @@ async function connectOnce(
       },
     }
   );
-  watchEventNames(socket);
+  guardMessages(socket);
 
   // One at a time, so that quick on/off changes are published in order
   let queue = Promise.resolve();

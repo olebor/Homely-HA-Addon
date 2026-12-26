@@ -166,6 +166,11 @@ test('hides names that could be private', () => {
   assert.equal(safeName({ a: 1 }), '<object>');
 });
 
+test('error messages have no token without a prefix', () => {
+  const token = `eyJhbGciOiJIUzI1NiJ9.${'a'.repeat(60)}.b-c_d`;
+  assert.equal(errorSummary(`jwt ${token} expired`), 'jwt <hidden> expired');
+});
+
 test('error messages have no token or ids', () => {
   const err = Object.assign(
     new Error(

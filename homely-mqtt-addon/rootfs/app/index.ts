@@ -2,6 +2,7 @@ import dotenv from 'dotenv';
 import config from 'config';
 import { errorSummary, logger } from './utils/logger';
 import { home, listenToSocket, locations } from './homely/api';
+import { HomelyLocation } from './models/home';
 import { init } from './db/init';
 import {
   addAlarmPanel,
@@ -26,64 +27,67 @@ for (const name of ['HOMELY_USER', 'HOMELY_PASSWORD']) {
   }
 }
 
-/** Shortest time between extra polls after a websocket reconnect. */
-const CATCH_UP_INTERVAL_MS = 60_000;
+type Poll = () => Promise<boolean>;
+const polls: Poll[] = [];
 
-/** Fetch and publish everything for a location. */
-async function refresh(locationId: string) {
-  const requestedAt = Date.now();
-  await updateAndCreateEntities(
-    await home(locationId),
-    requestedAt,
-    locationId
-  );
+/**
+ * Create a function that fetches and publishes everything for a location, and
+ * returns whether that worked. If it is called while already running, it runs
+ * once more afterwards, because the running one may have missed something.
+ */
+function createPoll(locationId: string): Poll {
+  let running = false;
+  let again = false;
+  return async () => {
+    again = true;
+    if (running) return true;
+    running = true;
+    let ok = false;
+    while (again) {
+      again = false;
+      const requestedAt = Date.now();
+      try {
+        const homeData = await home(locationId);
+        await updateAndCreateEntities(homeData, requestedAt, locationId);
+        ok = true;
+      } catch (err) {
+        ok = false;
+        logger.error(`Poll failed: ${errorSummary(err)}`);
+        alarmPollFailed(locationId);
+      }
+    }
+    running = false;
+    return ok;
+  };
 }
 
 async function runLocation(locationId: string) {
-  await retryWithBackoff(() => refresh(locationId), {
-    ...STARTUP_RETRY,
-    label: 'startup-home',
-    isRetryable: () => true,
-  });
-
-  let polling = false;
-  const poll = async () => {
-    if (polling) return;
-    polling = true;
-    try {
-      await refresh(locationId);
-    } catch (err) {
-      logger.error(
-        `Poll failed; will retry on next schedule: ${errorSummary(err)}`
-      );
-      alarmPollFailed(locationId);
-    } finally {
-      polling = false;
-    }
-  };
+  const poll = createPoll(locationId);
+  polls.push(poll);
+  await retryWithBackoff(
+    async () => {
+      if (!(await poll())) throw new Error('First poll failed');
+    },
+    { ...STARTUP_RETRY, label: 'startup-home' }
+  );
   const schedule = config.get<string | undefined>('polling.schedule');
-  scheduleJob(schedule ?? '*/30 * * * *', poll);
-
-  // Changes made while the websocket was down are not sent again, so poll
-  // whenever it connects
-  let lastCatchUp = -Infinity;
-  await listenToSocket(locationId, () => {
-    if (Date.now() - lastCatchUp < CATCH_UP_INTERVAL_MS) return;
-    lastCatchUp = Date.now();
-    void poll();
-  });
+  scheduleJob(schedule ?? '*/30 * * * *', () => void poll());
+  // Changes made while the websocket was down are not sent again
+  await listenToSocket(locationId, () => void poll());
 }
 
-// Announce the discovery payloads again after a broker restart, in case it lost
-// its retained messages. They are sent with the next poll.
-let connectedBefore = false;
-mqttClient.on('connect', () => {
-  if (connectedBefore) {
-    HomelyFeature.update({ published: false }, { where: {} }).catch((err) =>
-      logger.error(`Could not reset entities: ${errorSummary(err)}`)
-    );
+// Nothing is published while the broker is away, and it may have lost what it
+// had. So start over: old alarm states aren't valid until the poll is done, and
+// all entities are announced again.
+mqttClient.on('connect', async () => {
+  alarmPanelsOffline();
+  if (polls.length === 0) return;
+  try {
+    await HomelyFeature.update({ published: false }, { where: {} });
+  } catch (err) {
+    logger.error(`Could not reset entities: ${errorSummary(err)}`);
   }
-  connectedBefore = true;
+  polls.forEach((poll) => void poll());
 });
 
 let stopping = false;
@@ -103,18 +107,22 @@ async function main() {
 
   const homes = await retryWithBackoff(
     async () => {
-      const found = await locations();
-      if (!Array.isArray(found) || found.length === 0) {
+      const found: unknown = await locations();
+      const usable = (Array.isArray(found) ? found : []).filter(
+        (l): l is HomelyLocation => typeof l?.locationId === 'string'
+      );
+      if (usable.length === 0) {
         throw new Error('Homely returned no locations for this user');
       }
-      return found;
+      return usable;
     },
     { ...STARTUP_RETRY, label: 'startup-locations' }
   );
   logger.info(`Loaded ${homes.length} homes`);
 
   for (const { locationId, gatewayserial } of homes) {
-    if (gatewayserial) addAlarmPanel(locationId, panelTopics(gatewayserial));
+    if (typeof gatewayserial === 'string' && gatewayserial)
+      addAlarmPanel(locationId, panelTopics(gatewayserial));
   }
   // Separately, so that a problem with one location doesn't affect the others
   for (const { locationId } of homes) {
