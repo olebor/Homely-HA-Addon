@@ -1,16 +1,5 @@
 import { errorSummary, logger } from './logger';
 
-/**
- * Homely rejected the login. This can be temporary, but trying a wrong password
- * often could lock the account, so retries use the longest delay.
- */
-export class LoginError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'LoginError';
-  }
-}
-
 export interface RetryOptions {
   label: string;
   initialDelayMs?: number;
@@ -42,10 +31,7 @@ export async function retryWithBackoff<T>(
     try {
       return await fn();
     } catch (err) {
-      const waitMs =
-        err instanceof LoginError
-          ? maxDelayMs
-          : Math.min(withJitter(delay), maxDelayMs);
+      const waitMs = Math.min(withJitter(delay), maxDelayMs);
       logger.warn(
         { error: errorSummary(err), label: opts.label, attempt, waitMs },
         'retry attempt failed'

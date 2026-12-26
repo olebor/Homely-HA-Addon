@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 import config from 'config';
+import { checkLocations } from './utils/api-changes';
 import { errorSummary, logger } from './utils/logger';
 import { home, listenToSocket, locations } from './homely/api';
 import { HomelyLocation } from './models/home';
@@ -13,6 +14,7 @@ import { panelTopics } from './entities/gateway';
 import { scheduleJob } from 'node-schedule';
 import { HomelyFeature } from './db';
 import { mqttClient, stopMqtt } from './utils/mqtt';
+import { monotonicNow, onSystemTimeSet } from './utils/clock';
 import { retryWithBackoff, STARTUP_RETRY } from './utils/retry';
 import { updateAndCreateEntities } from './refresh';
 
@@ -45,7 +47,7 @@ function createPoll(locationId: string): Poll {
     let ok = false;
     while (again) {
       again = false;
-      const requestedAt = Date.now();
+      const requestedAt = monotonicNow();
       try {
         const homeData = await home(locationId);
         await updateAndCreateEntities(homeData, requestedAt, locationId);
@@ -71,7 +73,13 @@ async function runLocation(locationId: string) {
     { ...STARTUP_RETRY, label: 'startup-home' }
   );
   const schedule = config.get<string | undefined>('polling.schedule');
-  scheduleJob(schedule ?? '*/30 * * * *', () => void poll());
+  const cron = schedule ?? '*/30 * * * *';
+  const job = scheduleJob(cron, () => void poll());
+  // Otherwise nothing is polled until the clock is back where it was
+  onSystemTimeSet(() => {
+    job.reschedule(cron);
+    void poll();
+  });
   // Changes made while the websocket was down are not sent again
   await listenToSocket(locationId, () => void poll());
 }
@@ -108,11 +116,22 @@ async function main() {
   const homes = await retryWithBackoff(
     async () => {
       const found: unknown = await locations();
-      const usable = (Array.isArray(found) ? found : []).filter(
+      checkLocations(found);
+      const all: Array<HomelyLocation | null> = Array.isArray(found)
+        ? found
+        : [];
+      // Old alarm states are not valid until the first poll of each location
+      for (const location of all) {
+        const serial: unknown = location?.gatewayserial;
+        if (typeof serial === 'string' && serial) {
+          addAlarmPanel(String(location?.locationId), panelTopics(serial));
+        }
+      }
+      const usable = all.filter(
         (l): l is HomelyLocation => typeof l?.locationId === 'string'
       );
       if (usable.length === 0) {
-        throw new Error('Homely returned no locations for this user');
+        throw new Error('Homely returned no usable locations for this user');
       }
       return usable;
     },
@@ -120,10 +139,6 @@ async function main() {
   );
   logger.info(`Loaded ${homes.length} homes`);
 
-  for (const { locationId, gatewayserial } of homes) {
-    if (typeof gatewayserial === 'string' && gatewayserial)
-      addAlarmPanel(locationId, panelTopics(gatewayserial));
-  }
   // Separately, so that a problem with one location doesn't affect the others
   for (const { locationId } of homes) {
     runLocation(locationId).catch((err) =>

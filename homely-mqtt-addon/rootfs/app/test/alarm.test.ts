@@ -8,6 +8,7 @@ import {
   alarmStateFromSocket,
 } from '../entities/alarm-panel';
 import { toHomeAssistantAlarmState } from '../models/alarm-state';
+import { monotonicNow } from '../utils/clock';
 import { resetApiChanges } from '../utils/api-changes';
 import { recordLog, recordMqtt } from './helpers';
 
@@ -15,7 +16,7 @@ const panel = {
   state_topic: 'panel/state',
   availability_topic: 'panel/online',
 };
-const poll = (raw: unknown, requestedAt = Date.now() + 1) =>
+const poll = (raw: unknown, requestedAt = monotonicNow() + 1) =>
   alarmStateFromPoll('loc', panel, raw, requestedAt);
 
 let mqtt: ReturnType<typeof recordMqtt>;
@@ -100,12 +101,31 @@ test('logs the raw value of an unknown state once', () => {
 
 test('a poll does not overwrite a newer websocket state', () => {
   poll('DISARMED');
-  const requestedAt = Date.now() - 10;
+  const requestedAt = monotonicNow() - 10;
   alarmStateFromSocket('loc', 'loc', 'ARMED_AWAY');
   poll('DISARMED', requestedAt);
   assert.deepEqual(shown(), ['armed_away', 'online']);
   poll('DISARMED');
   assert.deepEqual(shown(), ['disarmed', 'online']);
+});
+
+test('setting the system time back does not hide new states', () => {
+  alarmStateFromSocket('loc', 'loc', 'ARMED_AWAY');
+  mock.method(Date, 'now', () => 0);
+  poll('DISARMED');
+  assert.deepEqual(shown(), ['disarmed', 'online']);
+});
+
+test('the panel of a replaced gateway becomes unavailable', () => {
+  poll('DISARMED');
+  const replacement = {
+    state_topic: 'new/state',
+    availability_topic: 'new/online',
+  };
+  alarmStateFromPoll('loc', replacement, 'ARMED_AWAY', monotonicNow() + 1);
+  assert.equal(mqtt.last('panel/online'), 'offline');
+  assert.equal(mqtt.last('new/online'), 'online');
+  poll('DISARMED');
 });
 
 test('the panel becomes unavailable after three failed polls in a row', () => {

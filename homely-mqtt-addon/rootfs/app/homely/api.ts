@@ -5,6 +5,7 @@ import { authenticator } from './auth';
 import { handleEvent } from './handle-event';
 import { HTTP_TIMEOUT_MS, readJson } from './http';
 import { reportApiChange, safeName } from '../utils/api-changes';
+import { monotonicNow } from '../utils/clock';
 import { errorSummary, logger } from '../utils/logger';
 import { sleep, WS_RETRY, withJitter } from '../utils/retry';
 import config from 'config';
@@ -179,12 +180,12 @@ export async function listenToSocket(
   while (true) {
     try {
       const { closed } = await connectOnce(locationId);
-      const connectedAt = Date.now();
+      const connectedAt = monotonicNow();
       logger.info('[WS] Connected to Homely');
       onConnected();
       const reason = await closed;
       logger.warn(`[WS] Disconnected from Homely: ${reason}`);
-      if (Date.now() - connectedAt >= WS_RETRY.stableAfterMs) {
+      if (monotonicNow() - connectedAt >= WS_RETRY.stableAfterMs) {
         delay = WS_RETRY.initialDelayMs;
       }
     } catch (err) {

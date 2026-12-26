@@ -51,7 +51,13 @@ const mqttOptions: IClientOptions = {
 let mqttClient: MqttClient;
 
 if (enabled) {
-  mqttClient = connect(url!, mqttOptions);
+  try {
+    mqttClient = connect(url!, mqttOptions);
+  } catch {
+    // The error can contain the url, and that can have a password in it
+    logger.fatal('MQTT_HOST or MQTT_PORT is not valid');
+    process.exit(1);
+  }
 } else {
   // A mock instance of mqttClient for testing without sending any messages
   mqttClient = {
@@ -120,6 +126,11 @@ const problem = (message: string) => {
 mqttClient.on('error', (err) => problem(errorSummary(err)));
 mqttClient.on('close', () => {
   ready = false;
+  // Forget unconfirmed messages. They would be sent again after reconnecting,
+  // and by then a triggered alarm, for example, can be over.
+  Object.keys(mqttClient.outgoing ?? {}).forEach((id) =>
+    mqttClient.removeOutgoingMessage(Number(id))
+  );
   problem('Not connected to the broker; retrying');
 });
 mqttClient.on('connect', () => {

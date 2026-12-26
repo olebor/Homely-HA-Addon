@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import {
   checkHome,
+  checkLocations,
   checkState,
   reportApiChange,
   resetApiChanges,
   safeName,
 } from '../utils/api-changes';
+import { onSystemTimeSet } from '../utils/clock';
 import { errorSummary } from '../utils/logger';
 import { exampleHome, recordLog } from './helpers';
 
@@ -111,6 +113,32 @@ test('reports a state that stops having a value', () => {
   assert.match(log.changes()[0], /"battery.voltage" no longer has a value/);
 });
 
+test('reports unexpected locations', () => {
+  checkLocations([{ locationId: 'a', gatewayserial: 'b', name: 'secret' }]);
+  assert.deepEqual(log.changes(), []);
+  checkLocations([{ id: 'secret' }, null]);
+  checkLocations({});
+  assert.equal(log.changes().length, 3);
+  assert.doesNotMatch(log.lines.join(), /secret/);
+});
+
+test('notices when the system time is set', () => {
+  let tick = () => {};
+  mock.method(globalThis, 'setInterval', (callback: () => void) => {
+    tick = callback;
+    return { unref() {} };
+  });
+  let calls = 0;
+  onSystemTimeSet(() => calls++);
+  tick();
+  assert.equal(calls, 0);
+  const real = Date.now;
+  mock.method(Date, 'now', () => real() - 3600_000);
+  tick();
+  tick();
+  assert.equal(calls, 1);
+});
+
 test('survives anything', () => {
   for (const home of [
     null,
@@ -144,14 +172,17 @@ test('limits the number of findings', () => {
 test('hides names that could be private', () => {
   assert.equal(safeName('ARMED_STAY'), 'ARMED_STAY');
   assert.equal(safeName('code_123456'), 'code_<number>');
-  assert.equal(safeName('mf415'), 'mf415');
+  assert.equal(safeName('zone_12'), 'zone_12');
   for (const raw of [
     '00000000-aaaa-bbbb-cccc-000000000000',
     'A1B2C3D4E5F6',
     'x12-34-56-78',
+    '00-15-BC-00-1A-01-6A-18',
+    'abcdefab-cdef-4abc-abcd-abcdefabcdef',
+    'code_123',
+    'eyJhbGciOiJIUzI1NiJ9',
   ]) {
-    assert.match(safeName(raw), /<number>/);
-    assert.doesNotMatch(safeName(raw), /\d{2}/);
+    assert.match(safeName(raw), /^(x|code_)?<(number|id)>$/);
   }
   for (const raw of [
     'a.b',

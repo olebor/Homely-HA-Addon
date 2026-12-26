@@ -1,11 +1,16 @@
 import fetch from 'node-fetch';
 import { Token } from '../models/token';
 import { errorSummary, logger } from '../utils/logger';
-import { LoginError } from '../utils/retry';
+import { monotonicNow } from '../utils/clock';
 import { HTTP_TIMEOUT_MS, readJson } from './http';
 import config from 'config';
 
 const LOGIN_REJECTED = new Set([400, 401, 403]);
+/**
+ * How long to wait after a rejected login. It can be temporary, but trying a
+ * wrong password often could lock the account.
+ */
+const LOGIN_PAUSE_MS = 4 * 60 * 1000;
 
 const host = config.get<string>('homely.host');
 const uri = `https://${host}/homely`;
@@ -17,6 +22,7 @@ const expiresAt = (expiresIn: number) =>
 class Authentication {
   private token?: Token;
   private pending?: Promise<Token>;
+  private rejectedAt = -Infinity;
 
   /**
    * Authenticate with homely and store the token
@@ -24,6 +30,9 @@ class Authentication {
    * @returns {Promise<Token>}
    */
   private async auth() {
+    if (monotonicNow() - this.rejectedAt < LOGIN_PAUSE_MS) {
+      throw new Error('Homely rejected the login; waiting before trying again');
+    }
     const res = await fetch(`${uri}/oauth/token`, {
       method: 'POST',
       timeout: HTTP_TIMEOUT_MS,
@@ -35,9 +44,9 @@ class Authentication {
     });
     if (res.status >= 400) {
       const message = `Homely auth failed with status ${res.status}: ${res.statusText}`;
-      throw LOGIN_REJECTED.has(res.status)
-        ? new LoginError(`${message}. Check the user name and password`)
-        : new Error(message);
+      if (!LOGIN_REJECTED.has(res.status)) throw new Error(message);
+      this.rejectedAt = monotonicNow();
+      throw new Error(`${message}. Check the user name and password`);
     }
     const token = await readJson<Token>(res, 'auth');
     if (!token.expires_in || !token.access_token || !token.refresh_token) {

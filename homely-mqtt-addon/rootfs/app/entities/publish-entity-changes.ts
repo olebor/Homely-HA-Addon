@@ -1,5 +1,6 @@
 import { logger } from '../utils/logger';
 import { getValueByPath } from '../utils/get-value-by-path';
+import { monotonicNow } from '../utils/clock';
 import { mqttClient } from '../utils/mqtt';
 import { InferCreationAttributes } from 'sequelize';
 import { HomelyFeature } from '../db';
@@ -10,7 +11,7 @@ const liveUpdates = new Map<string, number>();
 
 /** Remember that a topic was just updated from the websocket. */
 export const markLive = (stateTopic: string) => {
-  liveUpdates.set(stateTopic, Date.now());
+  liveUpdates.set(stateTopic, monotonicNow());
 };
 
 /** True if the websocket has updated the topic since the poll was requested. */
@@ -21,7 +22,7 @@ export const isOutdated = (stateTopic: string, requestedAt: number) =>
  * Publishes the state of all discovered devices to MQTT
  * @param discoveredDevices
  * @param devices
- * @param requestedAt when the poll that returned these values was sent
+ * @param requestedAt `monotonicNow()` when the poll was sent
  */
 export const publishEntityChanges = (
   discoveredDevices: Array<InferCreationAttributes<HomelyFeature>>,

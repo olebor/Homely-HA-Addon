@@ -4,6 +4,7 @@ import { init } from '../db/init';
 import { handleEvent } from '../homely/handle-event';
 import { updateAndCreateEntities } from '../refresh';
 import { resetApiChanges } from '../utils/api-changes';
+import { monotonicNow } from '../utils/clock';
 import { brokerUrl, mqttClient } from '../utils/mqtt';
 import { exampleHome, recordLog, recordMqtt } from './helpers';
 
@@ -18,7 +19,7 @@ beforeEach(() => {
 afterEach(() => mock.restoreAll());
 
 const poll = (home: any) =>
-  updateAndCreateEntities(home, Date.now() + 1, 'loc-1');
+  updateAndCreateEntities(home, monotonicNow() + 1, 'loc-1');
 const change = (
   device: string,
   feature: string,

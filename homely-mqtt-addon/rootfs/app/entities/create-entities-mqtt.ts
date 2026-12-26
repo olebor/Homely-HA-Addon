@@ -91,7 +91,7 @@ export const createEntitiesMqtt = async () => {
       },
       async (err) => {
         if (err) {
-          logger.error(`Could not publish ${d.name}: ${errorSummary(err)}`);
+          logger.debug(`Could not publish ${d.name}: ${errorSummary(err)}`);
           return;
         }
         d.setDataValue('published', true);

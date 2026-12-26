@@ -47,8 +47,11 @@ export function safeName(raw: unknown): string {
   if (typeof raw !== 'string') return `<${typeName(raw)}>`;
   if (!/^[\w-]{1,40}$/.test(raw)) return `<${raw.length} characters>`;
   return raw
+    .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '<id>')
+    .replace(/([0-9a-f]{2}[_-]){3,}[0-9a-f]{2}/gi, '<id>')
+    .replace(/[0-9a-z]{16,}/gi, (word) => (/\d/.test(word) ? '<id>' : word))
     .replace(/[0-9a-f]{8,}/gi, (hex) => (/\d/.test(hex) ? '<number>' : hex))
-    .replace(/\d[\d_-]{2,}\d/g, '<number>');
+    .replace(/\d[\d_-]+\d/g, '<number>');
 }
 
 export function typeName(value: unknown): string {
@@ -150,6 +153,22 @@ const DEVICE_FIELDS: Fields = {
 
 /** Not needed by the bridge, so only their type matters. */
 const OPTIONAL_DEVICE_FIELDS = ['serialNumber', 'location', 'modelId'];
+
+/** Check the list of locations. */
+export function checkLocations(locations: unknown) {
+  if (!Array.isArray(locations)) {
+    reportApiChange(
+      `The list of locations has type ${typeName(locations)}, expected array`
+    );
+    return;
+  }
+  for (const location of locations) {
+    checkFields('location', location, {
+      locationId: 'string',
+      gatewayserial: 'string',
+    });
+  }
+}
 
 /** Compare a response from the home endpoint with what the bridge expects. */
 export function checkHome(home: unknown) {

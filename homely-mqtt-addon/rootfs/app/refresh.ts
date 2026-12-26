@@ -16,7 +16,7 @@ const isText = (value: unknown) => typeof value === 'string' && value !== '';
 /**
  * Publish everything in a response from the home endpoint.
  * @param homeData
- * @param requestedAt when the request was sent
+ * @param requestedAt `monotonicNow()` when the request was sent
  * @param requestedLocationId the location that was asked for
  */
 export async function updateAndCreateEntities(

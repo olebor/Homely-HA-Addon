@@ -60,7 +60,7 @@ export function addAlarmPanel(locationId: string, panel: Panel) {
  * @param locationId
  * @param panel undefined to use the one already known for the location, if any
  * @param raw
- * @param requestedAt when the request was sent
+ * @param requestedAt `monotonicNow()` when the request was sent
  */
 export function alarmStateFromPoll(
   locationId: string,
@@ -70,6 +70,11 @@ export function alarmStateFromPoll(
 ) {
   panel ??= panels.get(locationId);
   if (!panel) return;
+  const previous = panels.get(locationId);
+  if (previous && previous.state_topic !== panel.state_topic) {
+    // The gateway has been replaced, so nothing will update the old panel
+    publish(previous.availability_topic, 'offline');
+  }
   panels.set(locationId, panel);
   if (isOutdated(panel.state_topic, requestedAt)) {
     logger.debug('Skipping polled alarm state; the websocket has a newer one');
