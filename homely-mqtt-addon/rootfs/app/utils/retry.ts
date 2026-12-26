@@ -1,4 +1,4 @@
-import { logger } from './logger';
+import { errorSummary, logger } from './logger';
 
 /**
  * Error that should bypass retry loops. Thrown for non-recoverable upstream
@@ -21,7 +21,11 @@ export interface RetryOptions {
   isRetryable?: (err: unknown) => boolean;
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Vary a delay by up to 20% either way. */
+export const withJitter = (ms: number) =>
+  Math.round(ms * (0.8 + Math.random() * 0.4));
 
 const defaultIsRetryable = (err: unknown) => !(err instanceof PermanentError);
 
@@ -45,22 +49,21 @@ export async function retryWithBackoff<T>(
     } catch (err) {
       if (!isRetryable(err)) {
         logger.error(
-          { err, label: opts.label, attempts: attempt },
+          { error: errorSummary(err), label: opts.label, attempts: attempt },
           'permanent error; not retrying'
         );
         throw err;
       }
       if (attempt >= maxAttempts) {
         logger.error(
-          { err, label: opts.label, attempts: attempt },
+          { error: errorSummary(err), label: opts.label, attempts: attempt },
           'giving up after exhausting retries'
         );
         throw err;
       }
-      const jitter = 1 + (Math.random() * 0.4 - 0.2);
-      const waitMs = Math.min(Math.round(delay * jitter), maxDelayMs);
+      const waitMs = Math.min(withJitter(delay), maxDelayMs);
       logger.warn(
-        { err, label: opts.label, attempt, waitMs },
+        { error: errorSummary(err), label: opts.label, attempt, waitMs },
         'retry attempt failed'
       );
       await sleep(waitMs);
@@ -73,6 +76,8 @@ export async function retryWithBackoff<T>(
 export const WS_RETRY = {
   initialDelayMs: 2_000,
   maxDelayMs: 300_000,
+  /** A connection that lasted this long resets the delay. */
+  stableAfterMs: 60_000,
 } as const;
 
 /** Tuning for startup HTTP calls to the Homely cloud. */

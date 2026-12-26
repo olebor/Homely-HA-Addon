@@ -14,3 +14,10 @@ export const logger = pino({
     },
   },
 });
+
+/** The message of an error, without other properties, tokens or ids. */
+export const errorSummary = (err: unknown): string =>
+  String(err instanceof Error ? err.message : err)
+    .replace(/Bearer(\s|%20)*[^\s&"]+/gi, 'Bearer <hidden>')
+    .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '<id>')
+    .slice(0, 200);

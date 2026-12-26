@@ -1,7 +1,8 @@
 import fetch from 'node-fetch';
 import { Token } from '../models/token';
-import { logger } from '../utils/logger';
+import { errorSummary, logger } from '../utils/logger';
 import { PermanentError } from '../utils/retry';
+import { HTTP_TIMEOUT_MS, readJson } from './http';
 import config from 'config';
 
 const PERMANENT_AUTH_STATUSES = new Set([400, 401, 403]);
@@ -9,8 +10,13 @@ const PERMANENT_AUTH_STATUSES = new Set([400, 401, 403]);
 const host = config.get<string>('homely.host');
 const uri = `https://${host}/homely`;
 
+/** Renew the token a little early, without wasting most of a short-lived one. */
+const expiresAt = (expiresIn: number) =>
+  Date.now() + (expiresIn - Math.min(50, expiresIn * 0.1)) * 1000;
+
 class Authentication {
-  private token!: Token;
+  private token?: Token;
+  private pending?: Promise<Token>;
 
   /**
    * Authenticate with homely and store the token
@@ -20,6 +26,7 @@ class Authentication {
   private async auth() {
     const res = await fetch(`${uri}/oauth/token`, {
       method: 'POST',
+      timeout: HTTP_TIMEOUT_MS,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         username: process.env.HOMELY_USER,
@@ -27,38 +34,26 @@ class Authentication {
       }),
     });
     if (res.status >= 400) {
-      let result;
-      if (res.headers.get('Content-Type')?.includes('json')) {
-        result = await res.json();
-      } else {
-        result = await res.text();
-      }
-      logger.error(
-        { status: res.status, statusText: res.statusText, result },
-        'Homely auth request rejected'
-      );
       const message = `Homely auth failed with status ${res.status}: ${res.statusText}`;
       throw PERMANENT_AUTH_STATUSES.has(res.status)
         ? new PermanentError(message)
         : new Error(message);
     }
-    const token: Token = await res.json();
+    const token = await readJson<Token>(res, 'auth');
     if (!token.expires_in || !token.access_token || !token.refresh_token) {
-      const { access_token, refresh_token, ...rest } = token;
       logger.error(
-        { object: rest }, // Don't log token out in cleartext
         'Token payload from Homely is missing required fields (access_token, expires_in, refresh_token)'
       );
       throw new PermanentError(
         'Homely auth returned malformed token payload'
       );
     }
-    token.exp = Date.now() + token.expires_in * 1000;
+    token.exp = expiresAt(token.expires_in);
     this.token = token;
-    logger.info(
+    logger.debug(
       `Authenticated. Token expires at ${new Date(token.exp).toISOString()}`
     );
-    return this.token;
+    return token;
   }
 
   /**
@@ -66,13 +61,14 @@ class Authentication {
    * @private
    * @returns {Promise<Token>}
    */
-  private async refreshToken() {
+  private async refreshToken(refresh_token: string) {
     const res = await fetch(`${uri}/oauth/refresh-token`, {
       method: 'POST',
+      timeout: HTTP_TIMEOUT_MS,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         grant_type: 'refresh_token',
-        refresh_token: this.token.refresh_token,
+        refresh_token,
       }),
     });
     if (res.status >= 400) {
@@ -80,7 +76,7 @@ class Authentication {
         `Homely refresh-token failed with status ${res.status}: ${res.statusText}`
       );
     }
-    const refreshed: Token = await res.json();
+    const refreshed = await readJson<Token>(res, 'refresh-token');
     if (
       !refreshed.expires_in ||
       !refreshed.access_token ||
@@ -88,16 +84,34 @@ class Authentication {
     ) {
       throw new Error('Homely refresh-token returned malformed token payload');
     }
-    refreshed.exp = Date.now() + (refreshed.expires_in - 50) * 1000;
+    refreshed.exp = expiresAt(refreshed.expires_in);
     this.token = refreshed;
-    return this.token;
+    return refreshed;
+  }
+
+  /**
+   * Stop using a token that Homely has rejected
+   */
+  public invalidate(token: Token) {
+    if (this.token === token) this.token = undefined;
+  }
+
+  /**
+   * Get the token. Simultaneous callers share one request.
+   * @returns {Promise<Token>}
+   */
+  public getToken(): Promise<Token> {
+    this.pending ??= this.fetchToken().finally(() => {
+      this.pending = undefined;
+    });
+    return this.pending;
   }
 
   /**
    * Get the token, either from cache, by refresh-token or by authenticating
    * @returns {Promise<Token>}
    */
-  public async getToken() {
+  private async fetchToken() {
     if (this.token && this.token.exp > Date.now()) {
       logger.debug('Using cached token');
       return this.token;
@@ -105,9 +119,11 @@ class Authentication {
     if (this.token) {
       logger.debug('Refreshing token');
       try {
-        return await this.refreshToken();
+        return await this.refreshToken(this.token.refresh_token);
       } catch (err) {
-        logger.warn({ err }, 'Refresh token failed; falling back to full re-auth');
+        logger.warn(
+          `Refresh token failed; falling back to full re-auth: ${errorSummary(err)}`
+        );
       }
     }
     logger.debug('Authenticating');
