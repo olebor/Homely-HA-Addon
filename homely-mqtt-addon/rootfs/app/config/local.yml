@@ -1,6 +1,8 @@
 database:
   logLevel: debug
   # Reset the database on startup. This will delete all data in the database.
+  # Keep this on: the database is only a cache, and resetting it is what announces all entities again
+  # after an update. Ids and topics come from Homely's own ids, so entities stay the same.
   reset: true
   connection:
     username: user
@@ -27,7 +29,7 @@ homely:
   # Api can also be test-sdk.iotiliti.cloud
   host: sdk.iotiliti.cloud
 
-# One of: error, warn, info, verbose, debug, silly. Defaults to info if not provided.
+# One of: fatal, error, warn, info, debug, trace, silent. Defaults to info if not provided.
 logLevel: info
 
 polling:
