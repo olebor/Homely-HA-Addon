@@ -67,6 +67,8 @@ export const discoverDevice = (device: Device) => {
   const { features } = device;
   return sensors
     .map((s) => {
+      // The name decides the unique id, so don't guess it without a model
+      if (!('name' in s) && typeof device.modelName !== 'string') return null;
       const hasValue = getValueByPath(features, s.path) ?? null;
       if (hasValue !== null) {
         logger.debug(`Matched ${device.id} on ${device.name} with ${s.path}`);

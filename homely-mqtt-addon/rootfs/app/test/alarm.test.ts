@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, mock, test } from 'node:test';
+import {
+  alarmPanelsOffline,
+  alarmPollFailed,
+  alarmStateFromPoll,
+  alarmStateFromSocket,
+} from '../entities/alarm-panel';
+import { toHomeAssistantAlarmState } from '../models/alarm-state';
+import { resetApiChanges } from '../utils/api-changes';
+import { recordLog, recordMqtt } from './helpers';
+
+const panel = { state_topic: 'panel/state', availability_topic: 'panel/online' };
+const poll = (raw: unknown, requestedAt = Date.now() + 1) =>
+  alarmStateFromPoll('loc', panel, raw, requestedAt);
+
+let mqtt: ReturnType<typeof recordMqtt>;
+let log: ReturnType<typeof recordLog>;
+beforeEach(() => {
+  resetApiChanges();
+  mqtt = recordMqtt();
+  log = recordLog();
+});
+afterEach(() => mock.restoreAll());
+
+const shown = () => [mqtt.last('panel/state'), mqtt.last('panel/online')];
+
+test('maps every known alarm state', () => {
+  const expected = {
+    DISARMED: 'disarmed',
+    ARMED_AWAY: 'armed_away',
+    ARMED_NIGHT: 'armed_night',
+    ARMED_PARTLY: 'armed_home',
+    ARMED_STAY: 'armed_home',
+    BREACHED: 'triggered',
+    ALARM_PENDING: 'pending',
+    ALARM_STAY_PENDING: 'arming',
+    ARMED_NIGHT_PENDING: 'arming',
+    ARMED_AWAY_PENDING: 'arming',
+  };
+  for (const [raw, state] of Object.entries(expected)) {
+    assert.equal(toHomeAssistantAlarmState(raw), state);
+  }
+});
+
+test('does not map anything else', () => {
+  for (const raw of ['NEW', 'disarmed', '', 'constructor', null, undefined, 1, {}]) {
+    assert.equal(toHomeAssistantAlarmState(raw), undefined);
+  }
+});
+
+for (const [source, send] of [
+  ['poll', poll],
+  ['websocket', (raw: unknown) => alarmStateFromSocket('loc', raw)],
+] as const) {
+  test(`an unknown state from the ${source} replaces an old disarmed`, () => {
+    poll('DISARMED');
+    assert.deepEqual(shown(), ['disarmed', 'online']);
+    for (const raw of ['ARMED_SOMEHOW', undefined, null]) {
+      send(raw);
+      assert.deepEqual(shown(), ['None', 'offline']);
+    }
+    send('ARMED_AWAY');
+    assert.deepEqual(shown(), ['armed_away', 'online']);
+  });
+}
+
+test('logs the raw value of an unknown state once', () => {
+  for (let i = 0; i < 5; i++) poll('ARMED_SOMEHOW');
+  assert.equal(log.changes().length, 1);
+  assert.match(log.changes()[0], /^warn .*ARMED_SOMEHOW/);
+});
+
+test('a poll does not overwrite a newer websocket state', () => {
+  poll('DISARMED');
+  const requestedAt = Date.now() - 10;
+  alarmStateFromSocket('loc', 'ARMED_AWAY');
+  poll('DISARMED', requestedAt);
+  assert.deepEqual(shown(), ['armed_away', 'online']);
+  poll('DISARMED');
+  assert.deepEqual(shown(), ['disarmed', 'online']);
+});
+
+test('the panel becomes unavailable after three failed polls in a row', () => {
+  poll('DISARMED');
+  alarmPollFailed('loc');
+  alarmPollFailed('loc');
+  assert.deepEqual(shown(), ['disarmed', 'online']);
+  alarmPollFailed('loc');
+  assert.equal(mqtt.last('panel/online'), 'offline');
+  poll('DISARMED');
+  assert.deepEqual(shown(), ['disarmed', 'online']);
+});
+
+test('the panel is unavailable after the bridge has stopped', () => {
+  poll('DISARMED');
+  alarmPanelsOffline();
+  assert.equal(mqtt.last('panel/online'), 'offline');
+});

@@ -1,124 +1,119 @@
 import dotenv from 'dotenv';
 import config from 'config';
-import { logger } from './utils/logger';
+import { errorSummary, logger } from './utils/logger';
 import { home, listenToSocket, locations } from './homely/api';
 import { init } from './db/init';
-import { discover } from './entities/discover';
-import { Device, Home } from './models/home';
-import { gateway } from './entities/gateway';
-import { createDevices } from './entities/devices';
-import { getAndCreateEntities } from './entities/entities';
-import { createEntitiesMqtt } from './entities/create-entities-mqtt';
-import {
-  publish,
-  publishEntityChanges,
-} from './entities/publish-entity-changes';
+import { alarmPanelsOffline, alarmPollFailed } from './entities/alarm-panel';
 import { scheduleJob } from 'node-schedule';
 import { HomelyFeature } from './db';
-import { HomelyAlarmStateToHomeAssistant } from './models/alarm-state';
+import { mqttClient, stopMqtt } from './utils/mqtt';
 import { retryWithBackoff, STARTUP_RETRY } from './utils/retry';
+import { updateAndCreateEntities } from './refresh';
 
 dotenv.config();
 
 logger.info('Starting service');
 
-if (!process.env.MQTT_HOST) {
-  logger.fatal('MQTT_HOST is not defined');
-  process.exit();
-}
-if (!process.env.HOMELY_USER) {
-  logger.fatal('HOMELY_USER is not defined');
-  process.exit();
-}
-if (!process.env.HOMELY_PASSWORD) {
-  logger.fatal('HOMELY_PASSWORD is not defined');
-  process.exit();
+for (const name of ['HOMELY_USER', 'HOMELY_PASSWORD']) {
+  if (!process.env[name]) {
+    logger.fatal(`${name} is not defined`);
+    process.exit(1);
+  }
 }
 
-const pollHomely = (locationId: string) => {
-  const schedule = config.get<string | undefined>('polling.schedule');
-  scheduleJob(schedule ?? '*/30 * * * *', async () => {
+/** Shortest time between extra polls after a websocket reconnect. */
+const CATCH_UP_INTERVAL_MS = 60_000;
+
+/** Fetch and publish everything for a location. */
+async function refresh(locationId: string) {
+  const requestedAt = Date.now();
+  await updateAndCreateEntities(await home(locationId), requestedAt);
+}
+
+async function runLocation(locationId: string) {
+  await retryWithBackoff(() => refresh(locationId), {
+    ...STARTUP_RETRY,
+    label: 'startup-home',
+    isRetryable: () => true,
+  });
+
+  let polling = false;
+  const poll = async () => {
+    if (polling) return;
+    polling = true;
     try {
-      const homeData = await home(locationId);
-      await updateAndCreateEntities(homeData);
+      await refresh(locationId);
     } catch (err) {
       logger.error(
-        { err, locationId },
-        'Poll failed; will retry on next schedule'
+        `Poll failed; will retry on next schedule: ${errorSummary(err)}`
       );
+      alarmPollFailed(locationId);
+    } finally {
+      polling = false;
     }
+  };
+  const schedule = config.get<string | undefined>('polling.schedule');
+  scheduleJob(schedule ?? '*/30 * * * *', poll);
+
+  // Changes made while the websocket was down are not sent again, so poll
+  // whenever it connects
+  let lastCatchUp = -Infinity;
+  await listenToSocket(locationId, () => {
+    if (Date.now() - lastCatchUp < CATCH_UP_INTERVAL_MS) return;
+    lastCatchUp = Date.now();
+    void poll();
   });
-};
-
-async function updateAndCreateEntities(homeData: Home) {
-  const { device: alarmDevice, feature: gatewayFeature } = gateway(homeData);
-  const devices: Array<Device> = [
-    alarmDevice,
-    ...homeData.devices.map((d) => ({
-      ...d,
-      homeId: homeData.locationId,
-    })),
-  ];
-  await createDevices(devices);
-  const discoveredDevices = discover(homeData);
-  discoveredDevices.forEach((dev) =>
-    publish(dev.availability_topic, dev.online ? 'online' : 'offline')
-  );
-  publish(gatewayFeature.availability_topic, 'online');
-  await getAndCreateEntities(discoveredDevices, gatewayFeature);
-  await createEntitiesMqtt();
-  await publishEntityChanges(discoveredDevices, devices);
-  const alarmState = HomelyAlarmStateToHomeAssistant[homeData.alarmState];
-
-  publish(gatewayFeature.state_topic, alarmState);
 }
 
-process.on('exit', () => {
-  HomelyFeature.findAll({})
-    .then((features) => {
-      features.forEach((f) => {
-        if (f.state_topic) {
-          publish(f.availability_topic, 'offline');
-        }
-      });
-    })
-    .catch(() => {
-      /*already exiting, skip.*/
-    });
-});
-
-(async function () {
-  await init();
-
-  const homes = await retryWithBackoff(() => locations(), {
-    ...STARTUP_RETRY,
-    label: 'startup-locations',
-  });
-  logger.info(`Loaded ${homes.length} homes`);
-  logger.debug(homes);
-
-  for (const location of homes) {
-    const homeData = await retryWithBackoff(() => home(location.locationId), {
-      ...STARTUP_RETRY,
-      label: `startup-home:${location.locationId}`,
-    });
-    if (process.env.GET_LOCATION) {
-      logger.debug({
-        message: `Getting location info for ${location.name}. The process will exit afterwards`,
-        data: homeData,
-      });
-      process.exit(1);
-    }
-    logger.debug(`Home data retrieved from homely:
-
-        ${JSON.stringify(homeData, null, 2)}`);
-    await updateAndCreateEntities(homeData);
-    pollHomely(location.locationId);
-    listenToSocket(location.locationId).catch((err) =>
-      logger.error(
-        { err, locationId: location.locationId },
-        '[WS] initial connect gave up'
-      )
+// Announce the discovery payloads again after a broker restart, in case it lost
+// its retained messages. They are sent with the next poll.
+let connectedBefore = false;
+mqttClient.on('connect', () => {
+  if (connectedBefore) {
+    HomelyFeature.update({ published: false }, { where: {} }).catch((err) =>
+      logger.error(`Could not reset entities: ${errorSummary(err)}`)
     );
   }
-})();
+  connectedBefore = true;
+});
+
+let stopping = false;
+const stop = () => {
+  if (stopping) return;
+  stopping = true;
+  logger.info('Stopping service');
+  setTimeout(() => process.exit(0), 3_000);
+  alarmPanelsOffline();
+  void stopMqtt().then(() => process.exit(0));
+};
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);
+
+async function main() {
+  await init();
+
+  const homes = await retryWithBackoff(
+    async () => {
+      const found = await locations();
+      if (!Array.isArray(found) || found.length === 0) {
+        throw new Error('Homely returned no locations for this user');
+      }
+      return found;
+    },
+    { ...STARTUP_RETRY, label: 'startup-locations' }
+  );
+  logger.info(`Loaded ${homes.length} homes`);
+
+  // Separately, so that a problem with one location doesn't affect the others
+  for (const { locationId } of homes) {
+    runLocation(locationId).catch((err) =>
+      logger.error(`A location stopped working: ${errorSummary(err)}`)
+    );
+  }
+}
+
+main().catch((err) => {
+  logger.fatal(`Could not start: ${errorSummary(err)}`);
+  // Give the logger, which runs in a worker thread, time to write this
+  setTimeout(() => process.exit(1), 500);
+});

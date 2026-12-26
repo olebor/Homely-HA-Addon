@@ -1,5 +1,5 @@
 import { connect, IClientOptions, MqttClient } from 'mqtt';
-import { logger } from './logger';
+import { errorSummary, logger } from './logger';
 import dotenv from 'dotenv';
 import config from 'config';
 import { Config } from '../models/config';
@@ -8,43 +8,50 @@ import { IClientPublishOptions } from 'mqtt/src/lib/client';
 
 dotenv.config();
 
-// Get the host from environment or config
-const configHost = config.get<Config['mqtt']>('mqtt').host;
-const envHost = process.env.MQTT_HOST;
+const mqttConfig = config.get<Config['mqtt']>('mqtt');
 
-// If using environment variables, construct the URL properly
-if (envHost && !envHost.startsWith('mqtt://')) {
-  process.env.MQTT_HOST = `mqtt://${envHost}:${process.env.MQTT_PORT || '1883'}`;
-} else {
-  process.env.MQTT_HOST = configHost;
-}
+/** Accepts a plain host name, or a full url such as mqtts://host:8883 */
+export const brokerUrl = (host: string | undefined, port?: string) =>
+  !host || host.includes('://') ? host : `mqtt://${host}:${port || '1883'}`;
 
-process.env.MQTT_USER =
-  process.env.MQTT_USER ?? config.get<Config['mqtt']>('mqtt').user;
+const url = brokerUrl(
+  process.env.MQTT_HOST || mqttConfig.host,
+  process.env.MQTT_PORT
+);
 
-const enabled = config.get<Config['mqtt']>('mqtt').enabled ?? true;
+const enabled = mqttConfig.enabled ?? true;
 
-if (!process.env.MQTT_HOST) {
+if (enabled && !url) {
   logger.fatal('MQTT_HOST is not defined');
-  process.exit();
+  process.exit(1);
 }
+
+/**
+ * Tells whether the bridge is running. Has the format of an entry in Home
+ * Assistant's `availability` list.
+ */
+export const BRIDGE_STATUS = {
+  topic: 'homely/notice',
+  payload_available: 'Homely is online',
+  payload_not_available: 'Homely is offline',
+};
 
 const mqttOptions: IClientOptions = {
-  username: process.env.MQTT_USER,
+  username: process.env.MQTT_USER ?? mqttConfig.user,
   password: process.env.MQTT_PASSWORD,
   log: (args) => logger.debug(args),
   will: {
-    topic: 'homely/notice',
-    payload: Buffer.from('Homely is offline'),
+    topic: BRIDGE_STATUS.topic,
+    payload: Buffer.from(BRIDGE_STATUS.payload_not_available),
     qos: 1,
-    retain: false,
+    retain: true,
   },
 };
 
 let mqttClient: MqttClient;
 
 if (enabled) {
-  mqttClient = connect(process.env.MQTT_HOST, mqttOptions);
+  mqttClient = connect(url!, mqttOptions);
 } else {
   // A mock instance of mqttClient for testing without sending any messages
   mqttClient = {
@@ -67,9 +74,47 @@ if (enabled) {
         callback,
       });
     },
+    on: () => mqttClient,
+    end: (_force: boolean, _opts: object, callback?: DoneCallback) =>
+      callback?.(),
   } as unknown as MqttClient;
 }
 
-export { mqttClient };
+let ready = false;
 
-mqttClient.publish('homely/notice', 'Homely is online');
+const publishStatus = (payload: string) =>
+  mqttClient.publish(BRIDGE_STATUS.topic, payload, { qos: 1, retain: true });
+
+/**
+ * Announce that the bridge is running. Called whenever a fresh alarm state has
+ * been published: before that, the retained one is from an earlier run.
+ */
+export const bridgeReady = () => {
+  ready = true;
+  publishStatus(BRIDGE_STATUS.payload_available);
+};
+
+/** Announce that the bridge is stopping, and disconnect. */
+export const stopMqtt = () =>
+  new Promise<void>((resolve) => {
+    publishStatus(BRIDGE_STATUS.payload_not_available);
+    mqttClient.end(false, {}, () => resolve());
+  });
+
+// Log problems when they change, not on every reconnect attempt
+let lastProblem: string | undefined;
+const problem = (message: string) => {
+  if (message !== lastProblem) logger.warn(`[MQTT] ${message}`);
+  lastProblem = message;
+};
+mqttClient.on('error', (err) => problem(errorSummary(err)));
+mqttClient.on('close', () => {
+  if (!lastProblem) problem('Not connected to the broker; retrying');
+});
+mqttClient.on('connect', () => {
+  lastProblem = undefined;
+  logger.info('[MQTT] Connected to the broker');
+  if (ready) publishStatus(BRIDGE_STATUS.payload_available);
+});
+
+export { mqttClient };

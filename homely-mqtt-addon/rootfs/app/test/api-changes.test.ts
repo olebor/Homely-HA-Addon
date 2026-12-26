@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, mock, test } from 'node:test';
+import {
+  checkHome,
+  checkState,
+  reportApiChange,
+  resetApiChanges,
+  safeName,
+} from '../utils/api-changes';
+import { errorSummary } from '../utils/logger';
+import { exampleHome, recordLog } from './helpers';
+
+let log: ReturnType<typeof recordLog>;
+beforeEach(() => {
+  resetApiChanges();
+  log = recordLog();
+});
+afterEach(() => mock.restoreAll());
+
+/** The findings after changing something in a normal response. */
+const findings = (change: (home: any) => void) => {
+  const home = exampleHome();
+  change(home);
+  checkHome(home);
+  checkHome(home);
+  return log.changes();
+};
+
+test('a normal response gives no findings', () => {
+  assert.deepEqual(findings(() => undefined), []);
+});
+
+test('null values and an empty location are normal', () => {
+  const found = findings((h) => {
+    h.devices[0].features.battery.states.voltage.value = null;
+    h.devices = h.devices.slice(0, 1);
+  });
+  assert.deepEqual(found, []);
+  assert.deepEqual(findings((h) => (h.devices = [])), []);
+});
+
+const cases: Array<[string, (home: any) => void, RegExp]> = [
+  ['new state', (h) => (h.devices[0].features.alarm.states.glass = { value: 'secret' }), /"alarm.glass" \(type string\)/],
+  ['new feature', (h) => (h.devices[0].features.siren = { states: { on: { value: true } } }), /"siren.on" \(type boolean\)/],
+  ['changed type', (h) => (h.devices[0].features.battery.states.voltage.value = 'secret'), /"battery.voltage" has type string, expected number/],
+  ['missing alarm state', (h) => delete h.alarmState, /"alarmState" is missing from home/],
+  ['missing online', (h) => delete h.devices[0].online, /"online" is missing from device/],
+  ['missing features', (h) => delete h.devices[0].features, /"features" is missing from device/],
+  ['missing states', (h) => (h.devices[0].features.battery.states = null), /"battery" has no usable "states"/],
+  ['missing value', (h) => (h.devices[0].features.battery.states.low = {}), /"battery.low" has no "value"/],
+  ['new field', (h) => (h.devices[0].firmware = 'secret'), /New field "firmware" in device/],
+];
+for (const [name, change, expected] of cases) {
+  test(`reports ${name} once, without the value`, () => {
+    const found = findings(change);
+    assert.equal(found.length, 1, found.join('\n'));
+    assert.match(found[0], expected);
+    assert.doesNotMatch(found[0], /secret/);
+  });
+}
+
+test('reports a state that stops having a value', () => {
+  const home = exampleHome();
+  checkHome(home);
+  delete home.devices[0].features.battery.states.voltage;
+  checkHome(home);
+  checkHome(home);
+  assert.equal(log.changes().length, 1);
+  assert.match(log.changes()[0], /"battery.voltage" no longer has a value/);
+});
+
+test('survives anything', () => {
+  for (const home of [null, undefined, [], 'text', 1, { devices: [null, 1, {}] }]) {
+    checkHome(home);
+  }
+});
+
+test('repeats a finding after a day', () => {
+  let now = 1;
+  mock.method(Date, 'now', () => now);
+  checkState('a', 'b', 1);
+  now += 23 * 3600_000;
+  checkState('a', 'b', 1);
+  assert.equal(log.changes().length, 1);
+  now += 2 * 3600_000;
+  checkState('a', 'b', 1);
+  assert.equal(log.changes().length, 2);
+});
+
+test('limits the number of findings', () => {
+  for (let i = 0; i < 1000; i++) reportApiChange(`key ${i}`, 'x');
+  assert.equal(log.changes().length, 201);
+});
+
+test('hides names that could be private', () => {
+  assert.equal(safeName('ARMED_STAY'), 'ARMED_STAY');
+  assert.equal(safeName('code_123456'), 'code_<number>');
+  assert.equal(safeName('00000000-aaaa-bbbb-cccc-000000000000'), '<id>');
+  for (const raw of ['First Last', 'me@example.com', 'x'.repeat(65), 'a\nb']) {
+    assert.match(safeName(raw), /^<\d+ characters>$/);
+  }
+  assert.equal(safeName({ a: 1 }), '<object>');
+});
+
+test('error messages have no token or ids', () => {
+  const err = Object.assign(
+    new Error(
+      'wss://host?locationId=00000000-aaaa-bbbb-cccc-000000000000&token=Bearer%20secret failed'
+    ),
+    { description: 'secret' }
+  );
+  assert.equal(
+    errorSummary(err),
+    'wss://host?locationId=<id>&token=Bearer <hidden> failed'
+  );
+});

@@ -1,12 +1,13 @@
 import { Device, Home } from '../models/home';
 import * as crypto from 'crypto';
 import { HomelyFeature } from '../db';
-import { logger } from '../utils/logger';
 import { Config } from '../models/config';
 import config from 'config';
 
 const configTopic =
   config.get<Config['mqtt']>('mqtt').topicPrefixes?.config ?? 'homeassistant';
+// This uses the `config` prefix, so the topics start with `homeassistant/`. It
+// looks like a typo, but existing entities depend on it: don't change it.
 const stateTopic =
   config.get<Config['mqtt']>('mqtt').topicPrefixes?.config ?? 'homely';
 
@@ -42,6 +43,5 @@ export const gateway = (homeData: Home) => {
     config_topic: `${configTopic}/alarm_control_panel/${homeData.gatewayserial}/config`,
     state_topic: `${stateTopic}/${homeData.gatewayserial}/armed/state`,
   } as HomelyFeature;
-  logger.debug({ gatewayDevice: device, gatewaySensor: feature });
   return { device, feature };
 };

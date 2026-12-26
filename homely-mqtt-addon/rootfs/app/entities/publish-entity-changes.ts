@@ -5,46 +5,52 @@ import { InferCreationAttributes } from 'sequelize';
 import { HomelyFeature } from '../db';
 import { Device } from '../models/home';
 
+/** When each state topic was last updated from the websocket. */
+const liveUpdates = new Map<string, number>();
+
+/** Remember that a topic was just updated from the websocket. */
+export const markLive = (stateTopic: string) => {
+  liveUpdates.set(stateTopic, Date.now());
+};
+
+/** True if the websocket has updated the topic since the poll was requested. */
+export const isOutdated = (stateTopic: string, requestedAt: number) =>
+  (liveUpdates.get(stateTopic) ?? -Infinity) >= requestedAt;
+
 /**
  * Publishes the state of all discovered devices to MQTT
  * @param discoveredDevices
  * @param devices
+ * @param requestedAt when the poll that returned these values was sent
  */
-export const publishEntityChanges = async (
+export const publishEntityChanges = (
   discoveredDevices: Array<InferCreationAttributes<HomelyFeature>>,
-  devices: Array<Device>
+  devices: Array<Device>,
+  requestedAt: number
 ) => {
   for (const feature of discoveredDevices) {
+    if (isOutdated(feature.state_topic, requestedAt)) continue;
     const device = devices.find((d) => d.id === feature.device_id);
-    if (!device) {
-      logger.fatal(`Missing device ${feature.device_id}`);
-      process.exit();
-    }
-    const value = getValueByPath(device?.features, feature.path) as unknown as
-      | string
-      | number
-      | boolean;
-    logger.info(`Publishing state for ${feature.name}`);
+    const value = getValueByPath(device?.features, feature.path);
+    logger.debug(`Publishing state for ${feature.name}`);
     publish(feature.state_topic, value);
   }
+  logger.info(`Poll done: published ${discoveredDevices.length} sensor states`);
 };
 
 /**
- * Publishes a value to MQTT. Converts boolean values to ON/OFF to work out of the box with Home Assistant
+ * Publishes a value to MQTT. Converts boolean values to ON/OFF to work out of the box with Home Assistant.
+ * Anything that isn't a plain value is ignored; the API-change check reports it.
  * @param stateTopic
  * @param value
  */
-export const publish = (
-  stateTopic: string,
-  value: string | boolean | number
-) => {
-  if (value !== undefined && value !== null) {
-    if (typeof value === 'boolean') {
-      value = value ? 'ON' : 'OFF';
-    }
-    mqttClient.publish(stateTopic, String(value), {
-      qos: 1,
-      retain: true,
-    });
+export const publish = (stateTopic: string, value: unknown) => {
+  if (!['string', 'number', 'boolean'].includes(typeof value)) return;
+  if (typeof value === 'boolean') {
+    value = value ? 'ON' : 'OFF';
   }
+  mqttClient.publish(stateTopic, String(value), {
+    qos: 1,
+    retain: true,
+  });
 };

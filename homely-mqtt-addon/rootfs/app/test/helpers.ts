@@ -1,0 +1,95 @@
+import { mock } from 'node:test';
+import { logger } from '../utils/logger';
+import { mqttClient } from '../utils/mqtt';
+
+type Published = { topic: string; payload: string };
+
+/** Record what is published, and confirm it like a broker would. */
+export function recordMqtt() {
+  const published: Published[] = [];
+  mock.method(
+    mqttClient,
+    'publish',
+    (topic: string, payload: string, _opts: unknown, done?: () => void) => {
+      published.push({ topic, payload: String(payload) });
+      done?.();
+      return mqttClient;
+    }
+  );
+  return {
+    published,
+    clear: () => published.splice(0),
+    last: (topic: string) =>
+      published.filter((p) => p.topic === topic).pop()?.payload,
+  };
+}
+
+/** Record everything logged at the levels that are visible by default. */
+export function recordLog() {
+  const lines: string[] = [];
+  for (const level of ['info', 'warn', 'error', 'fatal'] as const) {
+    mock.method(logger, level, (...args: unknown[]) => {
+      lines.push(`${level} ${args
+        .map((a) => (typeof a === 'string' ? a : JSON.stringify(a)))
+        .join(' ')}`);
+    });
+  }
+  return {
+    lines,
+    clear: () => lines.splice(0),
+    changes: () => lines.filter((l) => l.includes('[API change]')),
+  };
+}
+
+const state = (value: unknown) => ({
+  value,
+  lastUpdated: '2024-01-01T00:00:00.000Z',
+});
+
+/** A made-up location with one device of each kind. */
+export function exampleHome(alarmState: unknown = 'DISARMED', id = 'loc-1') {
+  const common = () => ({
+    battery: { states: { low: state(false), voltage: state(2.9) } },
+    diagnostic: {
+      states: {
+        networklinkstrength: state(80),
+        networklinkaddress: state('address'),
+      },
+    },
+  });
+  const device = (name: string, modelName: string, features: object) => ({
+    id: `${id}-${name}`,
+    name,
+    modelName,
+    modelId: 'model',
+    serialNumber: `serial-${name}`,
+    location: 'Somewhere',
+    online: true,
+    features: { ...common(), ...features },
+  });
+  return {
+    locationId: id,
+    gatewayserial: `gw-${id}`,
+    name: 'Example',
+    alarmState,
+    userRoleAtLocation: 'OWNER',
+    devices: [
+      device('contact', 'Entry Sensor', {
+        alarm: { states: { alarm: state(false), tamper: state(false) } },
+      }),
+      device('motion', 'Motion Sensor', {
+        alarm: { states: { alarm: state(false) } },
+      }),
+      device('smoke', 'Smoke Alarm', {
+        alarm: { states: { fire: state(false) } },
+      }),
+      device('flood', 'Flood Alarm', {
+        alarm: { states: { flood: state(false) } },
+      }),
+      device('lock', 'Lock', {
+        lock: { states: { state: state(true) } },
+        report: { states: { event: state('opened') } },
+      }),
+    ],
+  } as any;
+}

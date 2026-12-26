@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import { afterEach, before, beforeEach, mock, test } from 'node:test';
+import { init } from '../db/init';
+import { handleEvent } from '../homely/handle-event';
+import { updateAndCreateEntities } from '../refresh';
+import { resetApiChanges } from '../utils/api-changes';
+import { brokerUrl } from '../utils/mqtt';
+import { exampleHome, recordLog, recordMqtt } from './helpers';
+
+let mqtt: ReturnType<typeof recordMqtt>;
+let log: ReturnType<typeof recordLog>;
+before(() => init());
+beforeEach(() => {
+  resetApiChanges();
+  mqtt = recordMqtt();
+  log = recordLog();
+});
+afterEach(() => mock.restoreAll());
+
+const poll = (home: any) => updateAndCreateEntities(home, Date.now() + 1);
+const change = (device: string, feature: string, stateName: string, value: any) =>
+  handleEvent(
+    {
+      type: 'device-state-changed',
+      data: {
+        deviceId: `loc-1-${device}`,
+        changes: [{ feature, stateName, value }],
+      },
+    },
+    'loc-1'
+  );
+
+test('announces entities with unchanged topics and ids', async () => {
+  await poll(exampleHome());
+  const configs = mqtt.published
+    .filter((p) => p.topic.endsWith('/config'))
+    .map((p) => {
+      const c = JSON.parse(p.payload);
+      return [p.topic, c.unique_id, c.device.ids[0], c.state_topic].join(' ');
+    })
+    .sort();
+  const entity = (type: string, dev: string, name: string) =>
+    `homeassistant/${type}/loc-1-${dev}/${name}/config loc-1-${dev}_${name} loc-1-${dev} homely/loc-1-${dev}/${name}/state`;
+  const common = (dev: string) => [
+    entity('binary_sensor', dev, 'battery_low'),
+    entity('sensor', dev, 'battery_voltage'),
+    entity('sensor', dev, 'networklink_address'),
+    entity('sensor', dev, 'networklink_strength'),
+  ];
+  assert.deepEqual(
+    configs,
+    [
+      'homeassistant/alarm_control_panel/gw-loc-1/config 8ff4f66671699770d5f366715aba0ce4 loc-1 homeassistant/gw-loc-1/armed/state',
+      ...['contact', 'motion', 'smoke', 'flood', 'lock'].flatMap(common),
+      entity('binary_sensor', 'contact', 'contact'),
+      entity('binary_sensor', 'contact', 'tamper'),
+      entity('binary_sensor', 'motion', 'motion'),
+      entity('binary_sensor', 'smoke', 'fire'),
+      entity('binary_sensor', 'flood', 'Flood'),
+      entity('binary_sensor', 'lock', 'lock'),
+      entity('sensor', 'lock', 'lock_event'),
+    ].sort()
+  );
+  assert.equal(mqtt.last('homely/loc-1-lock/lock/state'), 'ON');
+  assert.equal(mqtt.last('homely/loc-1-contact/online'), 'online');
+  assert.deepEqual(log.changes(), []);
+});
+
+test('the alarm panel is status only and follows the bridge status', async () => {
+  await poll(exampleHome('DISARMED', 'loc-2'));
+  const config = JSON.parse(
+    mqtt.last('homeassistant/alarm_control_panel/gw-loc-2/config')!
+  );
+  assert.deepEqual(config.supported_features, []);
+  assert.equal(config.availability_topic, undefined);
+  assert.equal(config.availability_mode, 'all');
+  assert.deepEqual(config.availability, [
+    { topic: 'homeassistant/gw-loc-2/availability' },
+    {
+      topic: 'homely/notice',
+      payload_available: 'Homely is online',
+      payload_not_available: 'Homely is offline',
+    },
+  ]);
+  assert.equal(mqtt.last('homely/notice'), 'Homely is online');
+});
+
+for (const [device, feature, state, value, topic, payload] of [
+  ['smoke', 'alarm', 'fire', true, 'fire', 'ON'],
+  ['flood', 'alarm', 'flood', true, 'Flood', 'ON'],
+  ['motion', 'alarm', 'alarm', true, 'motion', 'ON'],
+  ['contact', 'battery', 'voltage', 2.5, 'battery_voltage', '2.5'],
+  ['contact', 'battery', 'low', true, 'battery_low', 'ON'],
+  ['lock', 'lock', 'state', false, 'lock', 'OFF'],
+  ['lock', 'report', 'event', 'closed', 'lock_event', 'closed'],
+] as const) {
+  test(`websocket ${feature}.${state} reaches its entity`, async () => {
+    await change(device, feature, state, value);
+    assert.equal(mqtt.last(`homely/loc-1-${device}/${topic}/state`), payload);
+    assert.doesNotMatch(log.lines.join(), /closed/);
+  });
+}
+
+test('a broken device does not stop the alarm state or other devices', async () => {
+  const home = exampleHome('ARMED_NIGHT');
+  home.devices[0].features.battery.states = null;
+  delete home.devices[1].features;
+  delete home.devices[1].modelName;
+  home.devices.push(null);
+  await poll(home);
+  assert.equal(mqtt.last('homeassistant/gw-loc-1/armed/state'), 'armed_night');
+  assert.equal(mqtt.last('homely/loc-1-lock/battery_voltage/state'), '2.9');
+});
+
+test('a response without a serial number does not create a second panel', async () => {
+  const home = exampleHome();
+  delete home.gatewayserial;
+  await assert.rejects(poll(home));
+  assert.deepEqual(mqtt.published, []);
+});
+
+test('unexpected websocket events are reported without their content', async () => {
+  const secret = { userName: 'secret', code: 'secret' };
+  const events = [
+    null,
+    { type: 'new-event', data: secret },
+    { type: 'device-state-changed' },
+    { type: 'device-state-changed', data: { ...secret, deviceId: 'x' } },
+    { type: 'device-state-changed', data: { deviceId: 'x', changes: [null] } },
+    { type: 'alarm-state-changed', data: { ...secret, state: 'NEW_STATE' } },
+  ];
+  for (const event of [...events, ...events]) await handleEvent(event, 'loc-1');
+  const found = log.changes();
+  assert.equal(new Set(found).size, found.length);
+  assert.match(found.join('\n'), /event type "new-event"/);
+  assert.match(found.join('\n'), /alarm state "NEW_STATE"/);
+  assert.doesNotMatch(log.lines.join('\n'), /secret/);
+  assert.equal(mqtt.last('homeassistant/gw-loc-1/armed/state'), 'None');
+});
+
+test('accepts a broker host name or url', () => {
+  assert.equal(brokerUrl('core-mosquitto', '1883'), 'mqtt://core-mosquitto:1883');
+  assert.equal(brokerUrl('mqtts://broker:8883', '1883'), 'mqtts://broker:8883');
+});

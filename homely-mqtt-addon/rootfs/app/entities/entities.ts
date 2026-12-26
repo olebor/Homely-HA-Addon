@@ -12,6 +12,9 @@ export const getAndCreateEntities = async (
   gatewayFeature: HomelyFeature
 ) => {
   for (const feature of [...discoveredDevices, gatewayFeature]) {
+    // A device with both `alarm` and `fire` or `flood` has two sensors with the
+    // same suffix, and the last one takes over the row and its unique id. Looking
+    // up by id would fix that, but would change the unique ids of such devices.
     const exists = await HomelyFeature.findOne({
       where: { device_id_suffix: feature.device_id_suffix },
     });
