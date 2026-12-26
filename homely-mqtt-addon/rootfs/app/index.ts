@@ -14,7 +14,7 @@ import { panelTopics } from './entities/gateway';
 import { scheduleJob } from 'node-schedule';
 import { HomelyFeature } from './db';
 import { mqttClient, stopMqtt } from './utils/mqtt';
-import { monotonicNow, onSystemTimeSet } from './utils/clock';
+import { firstOfBurst, monotonicNow, onSystemTimeSet } from './utils/clock';
 import { retryWithBackoff, STARTUP_RETRY } from './utils/retry';
 import { updateAndCreateEntities } from './refresh';
 
@@ -74,7 +74,10 @@ async function runLocation(locationId: string) {
   );
   const schedule = config.get<string | undefined>('polling.schedule');
   const cron = schedule ?? '*/30 * * * *';
-  const job = scheduleJob(cron, () => void poll());
+  const job = scheduleJob(
+    cron,
+    firstOfBurst(() => void poll())
+  );
   // Otherwise nothing is polled until the clock is back where it was
   onSystemTimeSet(() => {
     job.reschedule(cron);

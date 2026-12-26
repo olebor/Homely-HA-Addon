@@ -1,4 +1,5 @@
 import { connect, IClientOptions, MqttClient } from 'mqtt';
+import { monotonicNow } from './clock';
 import { errorSummary, logger } from './logger';
 import dotenv from 'dotenv';
 import config from 'config';
@@ -118,8 +119,8 @@ const loggedAt = new Map<string, number>();
 let announceConnection = true;
 const problem = (message: string) => {
   const last = loggedAt.get(message) ?? -Infinity;
-  if (Date.now() - last < PROBLEM_INTERVAL_MS) return;
-  loggedAt.set(message, Date.now());
+  if (monotonicNow() - last < PROBLEM_INTERVAL_MS) return;
+  loggedAt.set(message, monotonicNow());
   announceConnection = true;
   logger.warn(`[MQTT] ${message}`);
 };

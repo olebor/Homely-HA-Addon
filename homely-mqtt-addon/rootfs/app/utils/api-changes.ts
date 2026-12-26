@@ -1,4 +1,5 @@
 import { sensors } from '../sensors';
+import { monotonicNow } from './clock';
 import { logger } from './logger';
 
 /**
@@ -28,8 +29,8 @@ export function resetApiChanges() {
 
 /** Log a finding as a warning, unless the same one was logged recently. */
 export function reportApiChange(message: string) {
-  if (Date.now() - since >= REPEAT_AFTER_MS) reported.clear();
-  if (reported.size === 0) since = Date.now();
+  if (monotonicNow() - since >= REPEAT_AFTER_MS) reported.clear();
+  if (reported.size === 0) since = monotonicNow();
   if (reported.has(message) || reported.size > MAX_FINDINGS) return;
   reported.add(message);
   logger.warn(
@@ -49,7 +50,9 @@ export function safeName(raw: unknown): string {
   return raw
     .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '<id>')
     .replace(/([0-9a-f]{2}[_-]){3,}[0-9a-f]{2}/gi, '<id>')
-    .replace(/[0-9a-z]{16,}/gi, (word) => (/\d/.test(word) ? '<id>' : word))
+    .replace(/[0-9a-z]{16,}/gi, (word) =>
+      /(\d.*){3}/.test(word) ? '<id>' : word
+    )
     .replace(/[0-9a-f]{8,}/gi, (hex) => (/\d/.test(hex) ? '<number>' : hex))
     .replace(/\d[\d_-]+\d/g, '<number>');
 }

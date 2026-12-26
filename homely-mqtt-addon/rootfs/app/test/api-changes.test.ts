@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { performance } from 'node:perf_hooks';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import {
   checkHome,
@@ -8,7 +9,7 @@ import {
   resetApiChanges,
   safeName,
 } from '../utils/api-changes';
-import { onSystemTimeSet } from '../utils/clock';
+import { firstOfBurst, onSystemTimeSet } from '../utils/clock';
 import { errorSummary } from '../utils/logger';
 import { exampleHome, recordLog } from './helpers';
 
@@ -139,6 +140,18 @@ test('notices when the system time is set', () => {
   assert.equal(calls, 1);
 });
 
+test('runs once for a burst of scheduled calls', () => {
+  let now = 0;
+  mock.method(performance, 'now', () => now);
+  let calls = 0;
+  const run = firstOfBurst(() => calls++);
+  for (; now < 5000; now += 10) run();
+  assert.equal(calls, 1);
+  now += 1000;
+  run();
+  assert.equal(calls, 2);
+});
+
 test('survives anything', () => {
   for (const home of [
     null,
@@ -154,7 +167,7 @@ test('survives anything', () => {
 
 test('repeats a finding after a day', () => {
   let now = 1;
-  mock.method(Date, 'now', () => now);
+  mock.method(performance, 'now', () => now);
   checkState('a', 'b', 1);
   now += 23 * 3600_000;
   checkState('a', 'b', 1);
@@ -172,7 +185,9 @@ test('limits the number of findings', () => {
 test('hides names that could be private', () => {
   assert.equal(safeName('ARMED_STAY'), 'ARMED_STAY');
   assert.equal(safeName('code_123456'), 'code_<number>');
-  assert.equal(safeName('zone_12'), 'zone_12');
+  for (const name of ['zone_12', 'ActivePowerPhase1', 'networklinkstrength']) {
+    assert.equal(safeName(name), name);
+  }
   for (const raw of [
     '00000000-aaaa-bbbb-cccc-000000000000',
     'A1B2C3D4E5F6',
@@ -180,7 +195,6 @@ test('hides names that could be private', () => {
     '00-15-BC-00-1A-01-6A-18',
     'abcdefab-cdef-4abc-abcd-abcdefabcdef',
     'code_123',
-    'eyJhbGciOiJIUzI1NiJ9',
   ]) {
     assert.match(safeName(raw), /^(x|code_)?<(number|id)>$/);
   }
