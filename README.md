@@ -96,7 +96,7 @@ The alarm panel is shown as unavailable when the add-on can't tell the current a
 
 ### Messages marked `[API change]`
 
-These mean that Homely sent something the add-on doesn't know, such as a new alarm state or a new sensor value. Each one is logged once a day at most. They contain names and types only, not values, user names, ids or codes, so you can paste them into a [GitHub issue](https://github.com/olebor/Homely-HA-Addon/issues). Other log lines have not been cleaned in the same way.
+These mean that Homely sent something the add-on doesn't know, such as a new alarm state or a new kind of sensor. Each one is logged about once a day, and again after a restart. They contain the names of API fields and states, types, and the name of an unknown alarm state, but no other values, user names, ids or codes, so you can paste them into a [GitHub issue](https://github.com/olebor/Homely-HA-Addon/issues). Other log lines have not been cleaned in the same way.
 
 ## Contributing
 
