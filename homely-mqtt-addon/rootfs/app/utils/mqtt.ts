@@ -81,6 +81,7 @@ if (enabled) {
 }
 
 let ready = false;
+let stopping = false;
 
 const publishStatus = (payload: string) =>
   mqttClient.publish(BRIDGE_STATUS.topic, payload, { qos: 1, retain: true });
@@ -97,6 +98,7 @@ export const bridgeReady = () => {
 /** Announce that the bridge is stopping, and disconnect. */
 export const stopMqtt = () =>
   new Promise<void>((resolve) => {
+    stopping = true;
     publishStatus(BRIDGE_STATUS.payload_not_available);
     mqttClient.end(false, {}, () => resolve());
   });
@@ -109,7 +111,7 @@ const problem = (message: string) => {
 };
 mqttClient.on('error', (err) => problem(errorSummary(err)));
 mqttClient.on('close', () => {
-  if (!lastProblem) problem('Not connected to the broker; retrying');
+  if (!lastProblem && !stopping) problem('Not connected to the broker; retrying');
 });
 mqttClient.on('connect', () => {
   lastProblem = undefined;
