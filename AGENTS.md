@@ -18,7 +18,7 @@ This repo is public, and people rely on the add-on for a home alarm. Showing an 
 
 Left over from the upstream project and not used by the add-on: in the app, `Dockerfile`, `package-install.sh`, `workflows/` and the `*:docker` npm scripts; and `homely-mqtt-addon/build.sh`.
 
-CI (`.github/workflows/ci.yml`) runs the build and tests on several Node versions, and builds the add-on image for `amd64` and `aarch64`. It doesn't run ESLint or Prettier, so run those yourself.
+CI (`.github/workflows/ci.yml`) runs the build and tests on several Node versions, and builds the add-on image for `amd64` and `aarch64`. Still run the checks yourself before committing: CI doesn't run ESLint or Prettier, and Home Assistant builds from `main` whatever CI says.
 
 ## Commands
 
@@ -95,4 +95,4 @@ Tests use Node's built-in runner, with in-memory SQLite and a mock MQTT client. 
 
 For a release, raise `version` in `homely-mqtt-addon/config.yaml` and describe the changes for users in `CHANGELOG.md`, including any automations they need to update. The version in `package.json` isn't used.
 
-Commits follow the conventional style: `fix:`, `feat:`, `docs:`, `build:`.
+Commits follow the conventional style: `fix:`, `feat:`, `docs:`, `build:`, `ci:`.
