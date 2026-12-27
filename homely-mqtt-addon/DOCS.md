@@ -54,7 +54,9 @@ While the add-on is stopped or can't reach Homely, all entities except the alarm
 
 Thermostats are not supported yet. A device that only has unsupported data, such as a thermostat, doesn't show up.
 
-Changes arrive live over Homely's websocket. The add-on also asks Homely for everything every 5 minutes, and each time it connects to Homely or the broker.
+Changes arrive live over Homely's websocket. The add-on also asks Homely for everything about once an hour, and each time it connects to Homely or the broker. While the websocket is down, it asks about every 5 minutes. It doesn't ask much more often, because Homely limits it.
+
+Only these polls tell whether a device is online, so it can take an hour before a device that has lost contact turns unavailable.
 
 ## The alarm panel
 
@@ -76,7 +78,9 @@ The alarm panel turns unavailable when the add-on can't tell the current alarm s
 
 - the add-on is stopped, or has just started and not yet heard from Homely
 - the add-on has lost its connection to the MQTT broker
-- three polls of Homely in a row have failed (normally 10 to 15 minutes). Until then, the panel keeps showing the last state it got.
+- the live connection to Homely has been down for 15 minutes, and no poll has succeeded in that time. Until then, the panel keeps showing the last state it got.
+- the live connection is up, but nothing has arrived over it for 2 hours, and no poll has succeeded in that time
+- neither a poll nor a live update has told the alarm state for 24 hours
 - Homely sends an alarm state the add-on doesn't know
 
 Automations that react to the alarm should also handle `unavailable`. To know whether the alarm state is known, use the alarm panel's availability.

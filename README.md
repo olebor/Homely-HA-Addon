@@ -20,8 +20,8 @@ A Home Assistant add-on that brings your [Homely](https://www.homely.no) alarm a
 - **Locks** such as Yale Doorman, with locked/unlocked, the last lock event and, if the lock sends it, door open/closed, problems and settings
 - **Energy** from the HAN plug: consumption, production and demand (not tested yet)
 - **Diagnostics**: low or defect battery, battery voltage and signal strength
-- **Live updates** over Homely's websocket, with a full poll every 5 minutes as a fallback
-- **Doesn't keep showing an old alarm state**: the panel turns unavailable when the add-on can't confirm the state, within about 15 minutes
+- **Live updates** over Homely's websocket, with a full poll about once an hour, and every 5 minutes when the websocket is down
+- **Doesn't keep showing an old alarm state**: the panel turns unavailable when the add-on can't confirm the state
 - **Careful logging**: no passwords or tokens, and lines marked `[API change]`, safe to share, when Homely sends something new
 
 The add-on can only read: it can't arm or disarm the alarm, or control devices. See the [documentation](homely-mqtt-addon/DOCS.md) for the details.

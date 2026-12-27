@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { afterEach, before, beforeEach, mock, test } from 'node:test';
 import { init } from '../db/init';
 import { handleEvent } from '../homely/handle-event';
+import { addPoller } from '../homely/poller';
 import { updateAndCreateEntities } from '../refresh';
 import { sensors } from '../sensors';
 import { resetApiChanges } from '../utils/api-changes';
 import { monotonicNow } from '../utils/clock';
 import { brokerUrl, mqttClient } from '../utils/mqtt';
-import { exampleHome, recordLog, recordMqtt } from './helpers';
+import { alarmSocketConnected } from '../entities/alarm-panel';
+import { exampleHome, mockClock, recordLog, recordMqtt } from './helpers';
 
 let mqtt: ReturnType<typeof recordMqtt>;
 let log: ReturnType<typeof recordLog>;
@@ -393,4 +395,51 @@ test('accepts a broker host name or url', () => {
     'mqtt://core-mosquitto:1883'
   );
   assert.equal(brokerUrl('mqtts://broker:8883', '1883'), 'mqtts://broker:8883');
+});
+
+test('an event asks for a poll when only a poll can show it', async () => {
+  const home = exampleHome();
+  home.devices[0].online = false;
+  await poll(home);
+  const poller = addPoller('loc-1', async () => undefined);
+  const request = mock.method(poller, 'requestForEvent', () => undefined);
+  await change('motion', 'alarm', 'alarm', true);
+  await change('new', 'alarm', 'unknown', true);
+  await change('new', 'alarm', 'alarm', null);
+  assert.equal(request.mock.callCount(), 0);
+
+  await change('new', 'alarm', 'alarm', true); // no entity yet
+  await change('contact', 'alarm', 'alarm', true); // offline in the last poll
+  assert.equal(request.mock.callCount(), 2);
+
+  await poll(exampleHome());
+  await change('contact', 'alarm', 'alarm', false);
+  assert.equal(request.mock.callCount(), 2);
+});
+
+test('an event of an unknown type asks for a poll, and is no sign of life', async () => {
+  const clock = mockClock();
+  alarmSocketConnected('loc-1');
+  await poll(exampleHome());
+  const poller = addPoller('loc-1', async () => undefined);
+  const request = mock.method(poller, 'requestForEvent', () => undefined);
+  for (let i = 0; i < 5; i++) {
+    await handleEvent({ type: 'alarm-state-updated', data: {} }, 'loc-1');
+    await clock.advance(30 * 60_000, 60_000);
+  }
+  assert.ok(request.mock.callCount() > 0);
+  assert.equal(mqtt.last('homeassistant/gw-loc-1/availability'), 'offline');
+  mock.timers.reset();
+});
+
+test('device events are a sign of life for the alarm panel', async () => {
+  const clock = mockClock();
+  alarmSocketConnected('loc-1');
+  await poll(exampleHome());
+  for (let i = 0; i < 5; i++) {
+    await clock.advance(60 * 60_000, 60_000);
+    await change('contact', 'alarm', 'alarm', true);
+  }
+  assert.equal(mqtt.last('homeassistant/gw-loc-1/availability'), 'online');
+  mock.timers.reset();
 });

@@ -1,19 +1,112 @@
+import { POLLING, requestPoll } from '../homely/poller';
 import { toHomeAssistantAlarmState } from '../models/alarm-state';
 import { reportApiChange, safeName } from '../utils/api-changes';
+import { monotonicNow } from '../utils/clock';
 import { logger } from '../utils/logger';
 import { bridgeReady } from '../utils/mqtt';
-import { isOutdated, markLive, publish } from './publish-entity-changes';
+import { publish } from './publish-entity-changes';
 
 type Panel = { state_topic: string; availability_topic: string };
 
 /** Home Assistant's MQTT alarm panel shows this payload as "unknown". */
 const STATE_UNKNOWN = 'None';
-/** After this many failed polls in a row the last alarm state is not trusted. */
-const MAX_FAILED_POLLS = 3;
+const MINUTE = 60_000;
+/** How long to trust the alarm state when changes to it could be missed. */
+const UNCONFIRMED_MS = 15 * MINUTE;
+/**
+ * How long to trust it while the websocket is connected but silent, and no poll
+ * succeeds. Any event shows that Homely still sends them.
+ */
+const SILENT_MS = 120 * MINUTE;
+/** How long other events can keep up the trust, in case an alarm event is lost. */
+const MAX_TRUST_MS = 24 * 60 * MINUTE;
+
+type Trust = {
+  /** When the websocket connected, or undefined while it is down. */
+  connectedAt?: number;
+  /** The alarm state has been received since the websocket connected. */
+  live: boolean;
+  /** The last alarm state from Homely. */
+  raw?: unknown;
+  /** When the last websocket event with an alarm state arrived. */
+  eventAt: number;
+  /** When a poll or an event last told the alarm state. */
+  confirmedAt: number;
+  timer?: NodeJS.Timeout;
+};
 
 const panels = new Map<string, Panel>();
-const failedPolls = new Map<string, number>();
+const trusts = new Map<string, Trust>();
 const lastLogged = new Map<string, string>();
+
+function trustOf(locationId: string) {
+  const trust = trusts.get(locationId) ?? {
+    live: false,
+    eventAt: -Infinity,
+    confirmedAt: -Infinity,
+  };
+  trusts.set(locationId, trust);
+  return trust;
+}
+
+/** (Re)start the time after which the panel becomes unavailable. */
+function startCountdown(locationId: string) {
+  const trust = trustOf(locationId);
+  clearTimeout(trust.timer);
+  const maxMs = trust.confirmedAt + MAX_TRUST_MS - monotonicNow();
+  trust.timer = setTimeout(
+    () => {
+      trust.live = false;
+      trust.timer = undefined;
+      const panel = panels.get(locationId);
+      if (!panel) return;
+      logger.warn(
+        'The alarm state could not be confirmed; the alarm panel is shown as unavailable until Homely sends it again'
+      );
+      publish(panel.availability_topic, 'offline');
+    },
+    Math.min(trust.live ? SILENT_MS : UNCONFIRMED_MS, maxMs)
+  ).unref();
+}
+
+/**
+ * The alarm state is known.
+ * @param locationId
+ * @param knownAt `monotonicNow()` when it was certainly the current one
+ */
+function confirmAlarmState(locationId: string, knownAt: number) {
+  const trust = trustOf(locationId);
+  if (trust.connectedAt !== undefined && knownAt >= trust.connectedAt) {
+    trust.live = true;
+  }
+  trust.confirmedAt = monotonicNow();
+  startCountdown(locationId);
+}
+
+/** Register a location, so that its events are not taken for another's. */
+export const addAlarmLocation = (locationId: string) =>
+  void trustOf(locationId);
+
+/** The websocket of a location connected. Changes may have been missed. */
+export function alarmSocketConnected(locationId: string) {
+  const trust = trustOf(locationId);
+  trust.connectedAt = monotonicNow();
+  trust.live = false;
+}
+
+export function alarmSocketDisconnected(locationId: string) {
+  const trust = trustOf(locationId);
+  const wasLive = trust.live;
+  trust.connectedAt = undefined;
+  trust.live = false;
+  // Otherwise the countdown is already running
+  if (wasLive) startCountdown(locationId);
+}
+
+/** Any event arrived, so Homely would also have sent a new alarm state. */
+export function alarmSocketAlive(locationId: string) {
+  if (trusts.get(locationId)?.live) startCountdown(locationId);
+}
 
 /**
  * Publish an alarm state. A state the bridge doesn't know makes the panel
@@ -29,7 +122,7 @@ function publishAlarmState(locationId: string, panel: Panel, raw: unknown) {
     publish(panel.availability_topic, 'offline');
     publish(panel.state_topic, STATE_UNKNOWN);
   }
-  failedPolls.set(locationId, 0);
+  trustOf(locationId).raw = raw;
   bridgeReady();
 
   const name = safeName(raw);
@@ -51,6 +144,7 @@ function publishAlarmState(locationId: string, panel: Panel, raw: unknown) {
  * unavailable, because its retained state is from an earlier run.
  */
 export function addAlarmPanel(locationId: string, panel: Panel) {
+  addAlarmLocation(locationId);
   panels.set(locationId, panel);
   publish(panel.availability_topic, 'offline');
 }
@@ -76,12 +170,22 @@ export function alarmStateFromPoll(
     publish(previous.availability_topic, 'offline');
   }
   panels.set(locationId, panel);
-  if (isOutdated(panel.state_topic, requestedAt)) {
+  const trust = trustOf(locationId);
+  if (trust.eventAt >= requestedAt) {
     logger.debug('Skipping polled alarm state; the websocket has a newer one');
-    failedPolls.set(locationId, 0);
+    // The panel can be new, and not have it yet
+    publishAlarmState(locationId, panel, trust.raw);
     return;
   }
+  if (
+    trust.live &&
+    toHomeAssistantAlarmState(raw) !== toHomeAssistantAlarmState(trust.raw)
+  ) {
+    // Either an event was lost, or this response is behind
+    requestPoll(locationId, POLLING.confirmAlarmMs);
+  }
   publishAlarmState(locationId, panel, raw);
+  confirmAlarmState(locationId, requestedAt);
 }
 
 /**
@@ -97,15 +201,18 @@ export function alarmStateFromSocket(
   raw: unknown
 ) {
   let locationId = socketLocationId;
-  if (typeof eventLocationId === 'string' && panels.has(eventLocationId)) {
+  if (typeof eventLocationId === 'string' && trusts.has(eventLocationId)) {
     locationId = eventLocationId;
   } else {
     reportApiChange('Websocket alarm event has no known location');
   }
+  const trust = trustOf(locationId);
+  trust.eventAt = monotonicNow();
+  trust.raw = raw;
   const panel = panels.get(locationId);
-  if (!panel) return;
-  markLive(panel.state_topic);
-  publishAlarmState(locationId, panel, raw);
+  if (panel) publishAlarmState(locationId, panel, raw);
+  confirmAlarmState(locationId, trust.eventAt);
+  requestPoll(locationId, POLLING.confirmAlarmMs);
 }
 
 /** Mark every panel unavailable, until its next alarm state. */
@@ -113,17 +220,14 @@ export function alarmPanelsOffline() {
   panels.forEach((panel) => publish(panel.availability_topic, 'offline'));
 }
 
-/** Count a failed poll, and stop showing the old alarm state after a few. */
-export function alarmPollFailed(locationId: string) {
-  const failed = (failedPolls.get(locationId) ?? 0) + 1;
-  failedPolls.set(locationId, failed);
-  const panel = panels.get(locationId);
-  if (panel && failed >= MAX_FAILED_POLLS) {
-    if (failed === MAX_FAILED_POLLS) {
-      logger.warn(
-        `${failed} polls in a row have failed; the alarm panel is shown as unavailable until Homely answers again`
-      );
-    }
-    publish(panel.availability_topic, 'offline');
-  }
+/**
+ * Publish the alarm states again after the broker has been away. Those that
+ * could have changed without us knowing are unavailable until the next poll.
+ */
+export function restoreAlarmPanels() {
+  panels.forEach((panel, locationId) => {
+    const trust = trusts.get(locationId);
+    if (trust?.live) publishAlarmState(locationId, panel, trust.raw);
+    else publish(panel.availability_topic, 'offline');
+  });
 }

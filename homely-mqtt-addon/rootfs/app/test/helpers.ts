@@ -1,3 +1,4 @@
+import { performance } from 'node:perf_hooks';
 import { mock } from 'node:test';
 import { logger } from '../utils/logger';
 import { mqttClient } from '../utils/mqtt';
@@ -40,6 +41,28 @@ export function recordLog() {
     lines,
     clear: () => lines.splice(0),
     changes: () => lines.filter((l) => l.includes('[API change]')),
+  };
+}
+
+/** Kept between tests, because a monotonic clock never goes back. */
+let now = 0;
+
+/** Control the timers and `monotonicNow()`. Moves in steps, so async work can run. */
+export function mockClock() {
+  now = Math.max(now, performance.now());
+  mock.method(performance, 'now', () => now);
+  // The installed types are older than Node, and don't have this signature
+  const options = { apis: ['setTimeout'] };
+  mock.timers.enable(options as unknown as ['setTimeout']);
+  return {
+    async advance(ms: number, stepMs = 1_000) {
+      for (let left = ms; left > 0; left -= stepMs) {
+        const step = Math.min(left, stepMs);
+        now += step;
+        mock.timers.tick(step);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    },
   };
 }
 

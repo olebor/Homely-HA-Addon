@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.2.0
+
+Entities, topics, ids and options are unchanged.
+
+Homely now limits how often the add-on can ask for the status of everything, and wants it to use live updates instead. In June 2026 many users of another integration were blocked for weeks, while live updates kept working.
+
+### Changes you may notice
+
+- The add-on asks Homely for everything about once an hour instead of every 5 minutes. Live updates still arrive at once. While the live connection is down, it still asks about every 5 minutes, and waits longer each time Homely refuses.
+- It can take up to an hour before a device that has lost contact turns unavailable. It took up to 5 minutes before.
+- The times vary, so that not every installation asks Homely at the same moment.
+- The alarm panel no longer turns unavailable just because Homely refuses these requests. It does when the live connection has also been down for 15 minutes, has been silent for 2 hours, or hasn't told the alarm state for 24 hours.
+
+### Fixed
+
+- Live alarm updates now also start when Homely refuses the first request after a restart. The alarm panel is unavailable until the alarm state changes or a request succeeds.
+- An alarm change in one location can no longer show up on the panel of another.
+
 ## 2.1.0
 
 More information from locks. Existing entities, topics, ids and options are unchanged.

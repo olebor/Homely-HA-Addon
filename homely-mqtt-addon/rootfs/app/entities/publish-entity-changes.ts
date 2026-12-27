@@ -18,6 +18,22 @@ export const markLive = (stateTopic: string) => {
 export const isOutdated = (stateTopic: string, requestedAt: number) =>
   (liveUpdates.get(stateTopic) ?? -Infinity) >= requestedAt;
 
+/** Devices that were offline in the last poll. */
+const offlineDevices = new Set<string>();
+
+export const isDeviceOffline = (deviceId: string) =>
+  offlineDevices.has(deviceId);
+
+export const publishOnline = (
+  deviceId: string,
+  availabilityTopic: string,
+  online: boolean
+) => {
+  if (online) offlineDevices.delete(deviceId);
+  else offlineDevices.add(deviceId);
+  publish(availabilityTopic, online ? 'online' : 'offline');
+};
+
 /**
  * Publishes the state of all discovered devices to MQTT
  * @param discoveredDevices

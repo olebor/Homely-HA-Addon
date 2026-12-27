@@ -45,8 +45,5 @@ export type Config = {
   homely: {
     host: string;
   };
-  polling?: {
-    schedule?: string;
-  };
   logLevel?: string;
 };
