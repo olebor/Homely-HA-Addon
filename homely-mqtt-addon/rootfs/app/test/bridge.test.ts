@@ -12,7 +12,6 @@ let mqtt: ReturnType<typeof recordMqtt>;
 let log: ReturnType<typeof recordLog>;
 // Publishing the discovery messages takes some seconds in a few tests
 vi.setConfig({ testTimeout: 30_000 });
-beforeAll(() => init());
 beforeEach(() => {
   resetApiChanges();
   mqtt = recordMqtt();
@@ -22,6 +21,13 @@ afterEach(() => vi.restoreAllMocks());
 
 const poll = (home: any) =>
   updateAndCreateEntities(home, monotonicNow() + 1, 'loc-1');
+// The tests below change this location, in any order
+beforeAll(async () => {
+  recordMqtt();
+  await init();
+  await poll(exampleHome());
+  vi.restoreAllMocks();
+});
 const change = (
   device: string,
   feature: string,
@@ -40,6 +46,7 @@ const change = (
   );
 
 test('announces entities with unchanged topics and ids', async () => {
+  await init(); // empties the database, so that everything is new
   await poll(exampleHome());
   const configs = mqtt.published
     .filter((p) => p.topic.endsWith('/config'))

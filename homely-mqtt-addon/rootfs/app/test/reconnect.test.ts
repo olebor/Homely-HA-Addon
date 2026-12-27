@@ -40,10 +40,17 @@ beforeEach(() => {
   vi.spyOn(Math, 'random').mockImplementation(() => 0.5); // no jitter
 });
 afterEach(async () => {
-  homely.sockets.forEach((socket) => socket.drop());
-  await asleep();
-  vi.clearAllTimers();
-  vi.restoreAllMocks();
+  // End the loop, also when a test failed halfway
+  homely.websocket = 'refuse';
+  try {
+    await until(() => {
+      homely.sockets.forEach((socket) => socket.drop());
+      return isAsleep();
+    }, 'the end of the loop');
+  } finally {
+    vi.clearAllTimers();
+    vi.restoreAllMocks();
+  }
 });
 
 const listen = () => void listenToSocket(LOCATION, () => connected++);
@@ -56,11 +63,9 @@ const connection = async (n: number) => {
 };
 
 /** Wait until the loop is waiting to connect again. */
-const asleep = () =>
-  until(
-    () => log.lines.filter((l) => /Reconnecting in/.test(l)).length > wakes,
-    'the wait before reconnecting'
-  );
+const isAsleep = () =>
+  log.lines.filter((l) => /Reconnecting in/.test(l)).length > wakes;
+const asleep = () => until(isAsleep, 'the wait before reconnecting');
 
 /** End that wait. Returns how long it was, in seconds. */
 const wake = async () => {
@@ -167,9 +172,25 @@ for (const [name, message] of [
     (await connection(2)).send('event', alarm('ARMED_AWAY'));
     await until(() => published(ALARM).length, 'the alarm event');
     assert.deepEqual(published(ALARM), ['armed_away']);
-    assert.doesNotMatch(log.lines.join('\n'), /secret/);
+    assert.doesNotMatch(log.lines.join('\n'), /secret|made-up|00000000/);
   });
 }
+
+test('an error on an open websocket is logged without the token', async () => {
+  listen();
+  (await connection(1)).invalidFrame();
+  await wake();
+  await connection(2);
+  assert.match(log.lines.join('\n'), /error .*\[WS\] Error: /);
+  assert.doesNotMatch(log.lines.join('\n'), /made-up|00000000/);
+});
+
+test('varies the wait', async () => {
+  vi.spyOn(Math, 'random').mockImplementation(() => 0);
+  homely.websocket = 'refuse';
+  listen();
+  assert.equal(await wake(), 1.6);
+});
 
 test('waits longer after each failed attempt, up to five minutes', async () => {
   homely.websocket = 'refuse';

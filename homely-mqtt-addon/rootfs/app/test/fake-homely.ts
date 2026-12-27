@@ -15,6 +15,7 @@ type Request = {
   method?: string;
   path: string;
   authorization?: string;
+  contentType?: string;
   body?: { [name: string]: unknown };
   /** The same number for requests on the same connection. */
   connection: number;
@@ -44,12 +45,19 @@ class FakeSocket {
   raw(data: string | Buffer) {
     this.ws.send(data);
   }
+  /** Break the websocket protocol itself, below socket.io. */
+  invalidFrame() {
+    this.socket.write(Buffer.from([0xff, 0x00]));
+  }
   drop() {
     this.ws.terminate();
   }
   /** Keep the connection open, but stop answering. */
   goSilent() {
-    (this.ws as unknown as { _socket: Socket })._socket.pause();
+    this.socket.pause();
+  }
+  private get socket() {
+    return (this.ws as unknown as { _socket: Socket })._socket;
   }
 }
 
@@ -82,6 +90,7 @@ class FakeHomely {
         method: req.method,
         path: String(req.url),
         authorization: req.headers.authorization,
+        contentType: req.headers['content-type'],
         body: text ? JSON.parse(text) : undefined,
         connection: this.connections.get(socket)!,
       };

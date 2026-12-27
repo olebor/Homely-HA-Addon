@@ -35,8 +35,9 @@ test('logs in with the user name and password, and keeps the token', async () =>
   assert.equal(await accessToken(), 'first');
   assert.equal(await accessToken(), 'first');
   assert.equal(homely.requests.length, 1);
-  const [{ method, path, body }] = homely.requests;
+  const [{ method, path, contentType, body }] = homely.requests;
   assert.deepEqual([method, path], ['POST', LOGIN]);
+  assert.equal(contentType, 'application/json');
   assert.deepEqual(body, {
     username: 'made-up-user',
     password: 'made-up-password',
@@ -61,6 +62,7 @@ for (const [expires_in, usedFor] of [
     assert.equal(await accessToken(), 'renewed');
     assert.equal(await accessToken(), 'renewed');
     assert.deepEqual(homely.paths(), [LOGIN, REFRESH]);
+    assert.equal(homely.requests[1].contentType, 'application/json');
     assert.deepEqual(homely.requests[1].body, {
       grant_type: 'refresh_token',
       refresh_token: 'refresh-me',
@@ -81,7 +83,18 @@ test('refreshes with the newest refresh token', async () => {
 for (const [name, reply] of [
   ['is rejected', { status: 400, body: { secret: 'secret' } }],
   ['gives a server error', { status: 500, body: 'secret' }],
-  ['gives a malformed token', { body: { access_token: 'secret' } }],
+  [
+    'gives no access_token',
+    { body: { refresh_token: 'secret', expires_in: 1 } },
+  ],
+  [
+    'gives no refresh_token',
+    { body: { access_token: 'secret', expires_in: 1 } },
+  ],
+  [
+    'gives no expires_in',
+    { body: { access_token: 'secret', refresh_token: 'secret' } },
+  ],
   ['gives something else than JSON', { body: '<html>secret' }],
   ['gets no answer', 'hang up'],
 ] as const) {
