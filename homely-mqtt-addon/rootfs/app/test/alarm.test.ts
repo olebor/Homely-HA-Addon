@@ -252,6 +252,21 @@ test('after a broker outage only a live alarm state is shown at once', () => {
   assert.equal(mqtt.last('panel/online'), 'offline');
 });
 
+test('an expired alarm state does not come back when the broker reconnects', async () => {
+  addAlarmPanel('loc', panel);
+  alarmSocketConnected('loc');
+  alarmStateFromSocket('loc', 'loc', 'DISARMED');
+  assert.deepEqual(shown(), ['disarmed', 'online']);
+  await clock.advance(121 * MINUTE, MINUTE);
+  assert.equal(mqtt.last('panel/online'), 'offline');
+  const before = mqtt.published.length;
+  restoreAlarmPanels();
+  assert.deepEqual(
+    mqtt.published.slice(before).filter((p) => p.topic.startsWith('panel/')),
+    [{ topic: 'panel/online', payload: 'offline' }]
+  );
+});
+
 test('the panel is unavailable after the bridge has stopped', () => {
   poll('DISARMED');
   alarmPanelsOffline();
