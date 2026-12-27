@@ -10,7 +10,7 @@ The add-on now needs a 64-bit system: `amd64`, or `aarch64` such as a Raspberry 
 
 If you are on a 32-bit system:
 
-- Version 1.3.0 keeps running. Home Assistant may offer this update, but installing it fails with "not supported on this platform", and changes nothing.
+- Version 1.3.0 keeps running. Home Assistant may offer this update, but it can't be installed. Trying to changes nothing.
 - Don't uninstall the add-on: it can't be installed again. Keep a backup that includes it.
 - To get updates again, move Home Assistant to a 64-bit system.
 
