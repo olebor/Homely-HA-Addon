@@ -92,13 +92,15 @@ NODE_CONFIG='{"mqtt":{"enabled":false}}' npm start
 
 Tests use Vitest with `node:assert/strict`, in-memory SQLite and a mock MQTT client. Each file runs in its own process, after `test/setup.ts`. Use `recordMqtt()`, `recordLog()` and `exampleHome()` from `test/helpers.ts`, and check what is published or logged rather than internals. Every bug fix gets a regression test.
 
-For REST and the websocket, use the fake Homely in `test/fake-homely.ts`, a real server on the local machine, instead of mocking the libraries. The app's requests go to it in every test. The key in `test/tls/` was made for it. It needs `ws` itself, but only `http.test.ts` and `websocket.test.ts` depend on the app using `node-fetch` and `ws`.
+For REST and the websocket, use the fake Homely in `test/fake-homely.ts`, a real server on the local machine, instead of mocking the libraries. The app's requests go to it in every test. The key in `test/tls/` was made for it. It needs `ws` itself, but only `http.test.ts` and `websocket.test.ts` depend on the app using `node-fetch` and `ws`. `broker.test.ts` runs the real MQTT client against a small fake broker.
 
 ## Dependencies
 
 `.npmrc` blocks package versions younger than 14 days, but only npm 11.10 or newer enforces it. Commit `package-lock.json`.
 
-`overrides` in `package.json` lets Vitest accept the older `@types/node`. That package also ends up in the image, through `sequelize`, so raising it changes what users install. Remove the override when it is raised to 24.
+`@types/node` also ends up in the image, through `sequelize`. Keep it at the Node version the image ships.
+
+No code imports `js-yaml`: `config` loads it to read `config/local.yml`. `config` prefers the `yaml` package if that is installed, so don't add it.
 
 ## Releases
 
