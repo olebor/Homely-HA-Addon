@@ -13,6 +13,9 @@ COPY rootfs/app ./
 RUN npm run build && npm prune --omit=dev
 
 FROM base
+# DEP0170 logs the whole MQTT_HOST, also a password in it, if its port isn't valid.
+# Autoselection gives an address only 250 ms, and hides why connecting failed
+ENV NODE_OPTIONS="--disable-warning=DEP0170 --no-network-family-autoselection"
 WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules

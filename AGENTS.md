@@ -24,7 +24,7 @@ CI (`.github/workflows/ci.yml`) runs the build and tests on several Node version
 
 Use **Node 24**, which the add-on image ships. The build and tests also work on Node 26.
 
-`npm ci` downloads a ready-made `sqlite3` that needs glibc 2.38 (Debian 13, Ubuntu 24.04) or musl. On older systems, such as the `node:24` image, `require('sqlite3')` fails with "GLIBC_2.38 not found". Build it there with `npm_config_build_from_source=true npm ci`.
+`npm ci` downloads a ready-made `sqlite3` that needs glibc 2.38 (Debian 13, Ubuntu 24.04) or musl. On older systems, such as the `node:24` image, `require('sqlite3')` fails with "GLIBC_2.38 not found". Build it there with `npm_config_build_from_source=true npm ci`. Use npm 11: npm 12 blocks the install script of `sqlite3`.
 
 ```sh
 cd homely-mqtt-addon/rootfs/app

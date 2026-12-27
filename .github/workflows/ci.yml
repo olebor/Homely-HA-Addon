@@ -52,3 +52,16 @@ jobs:
         run: docker build --tag homely-mqtt-addon .
       - name: Load the native sqlite3 module in the image
         run: docker run --rm --entrypoint node homely-mqtt-addon -e "require('sqlite3')"
+      # Without a network, so nothing is sent to Homely
+      - name: Check that connection errors have a reason, and no password
+        run: |
+          log=$(docker run --rm --network none \
+            --add-host broker:127.0.0.1 --add-host broker:127.0.0.2 \
+            --add-host sdk.iotiliti.cloud:127.0.0.1 --add-host sdk.iotiliti.cloud:127.0.0.2 \
+            --env HOMELY_USER=user --env HOMELY_PASSWORD=password \
+            --env MQTT_HOST=mqtt://broker:made-up/secret@host \
+            --entrypoint timeout homely-mqtt-addon 5 node dist/index.js 2>&1) || true
+          echo "$log"
+          grep -q 'MQTT.* ECONNREFUSED' <<< "$log"
+          grep -q 'oauth/token.* ECONNREFUSED' <<< "$log"
+          ! grep -q 'made-up' <<< "$log" || exit 1
