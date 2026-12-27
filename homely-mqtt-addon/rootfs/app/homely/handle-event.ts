@@ -1,6 +1,6 @@
 import { HomelyFeature } from '../db';
 import { alarmStateFromSocket } from '../entities/alarm-panel';
-import { markLive, publish } from '../entities/publish-entity-changes';
+import { markLive, publishState } from '../entities/publish-entity-changes';
 import {
   checkFields,
   checkState,
@@ -83,5 +83,5 @@ async function handleChange(deviceId: string, change: any) {
         : '')
   );
   markLive(feature.state_topic);
-  publish(feature.state_topic, value);
+  publishState(feature, value);
 }

@@ -1,7 +1,7 @@
 import { createDevices } from './entities/devices';
 import { createEntitiesMqtt } from './entities/create-entities-mqtt';
 import { alarmStateFromPoll } from './entities/alarm-panel';
-import { discover } from './entities/discover';
+import { discover, lockStatesWithoutValue } from './entities/discover';
 import { gateway } from './entities/gateway';
 import { getAndCreateEntities } from './entities/entities';
 import {
@@ -68,5 +68,12 @@ export async function updateAndCreateEntities(
   }
   await getAndCreateEntities(discoveredDevices, gatewayFeature);
   await createEntitiesMqtt();
-  publishEntityChanges(discoveredDevices, devices, requestedAt);
+  publishEntityChanges(
+    [
+      ...discoveredDevices,
+      ...lockStatesWithoutValue(devices, discoveredDevices),
+    ],
+    devices,
+    requestedAt
+  );
 }

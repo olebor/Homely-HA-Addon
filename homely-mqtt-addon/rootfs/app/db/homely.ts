@@ -81,6 +81,8 @@ export class HomelyFeature extends Model<
   declare state_class?: string;
   declare device_id_suffix: string;
   declare command_topic?: string;
+  declare inverted?: boolean;
+  declare unknown_without_value?: boolean;
 
   declare device?: NonAttribute<HomelyDevice>;
 
@@ -102,6 +104,8 @@ HomelyFeature.init(
     device_id: DataTypes.STRING,
     state_class: DataTypes.STRING,
     command_topic: DataTypes.STRING,
+    inverted: DataTypes.BOOLEAN,
+    unknown_without_value: DataTypes.BOOLEAN,
     published: {
       type: DataTypes.BOOLEAN,
       defaultValue: false,

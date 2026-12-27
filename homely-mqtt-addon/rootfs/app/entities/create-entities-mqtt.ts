@@ -32,6 +32,7 @@ export const discoveryPayload = (d: HomelyFeature) => {
     state_topic,
     entity_category,
     type,
+    inverted,
   } = d.toJSON();
   const mqttPayload: Record<string, unknown> = {
     device,
@@ -46,10 +47,9 @@ export const discoveryPayload = (d: HomelyFeature) => {
     state_topic,
     entity_category,
   };
-  // HA's binary_sensor `lock` device_class uses ON=unlocked, OFF=locked —
-  // inverted from our publish() which maps boolean true->'ON'. Remap here so
-  // Homely `locked=true` (published as 'ON') registers as HA "off" = locked.
-  if (device_class === 'lock') {
+  // publish() sends true as 'ON'. Swap the payloads instead of the state, so
+  // that the state topics keep Homely's own meaning.
+  if (inverted) {
     mqttPayload.payload_on = 'OFF';
     mqttPayload.payload_off = 'ON';
   }
