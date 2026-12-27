@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.0.0
+
+Entities, topics, ids and options are unchanged, and the add-on works as before.
+
+### 32-bit systems are no longer supported
+
+The add-on now needs a 64-bit system: `amd64`, or `aarch64` such as a Raspberry Pi 3 or newer with 64-bit Home Assistant OS. Home Assistant itself has stopped supporting 32-bit systems (`armhf`, `armv7` and `i386`).
+
+If you are on a 32-bit system:
+
+- Version 1.3.0 keeps running. Home Assistant may offer this update, but installing it fails with "not supported on this platform", and changes nothing.
+- Don't uninstall the add-on: it can't be installed again. Keep a backup that includes it.
+- To get updates again, move Home Assistant to a 64-bit system.
+
+### Packaging
+
+- Node.js 24 and Alpine Linux 3.24, which get security updates. Node.js 18 no longer does.
+
 ## 1.3.0
 
 Entities, topics, ids and options are unchanged.

@@ -17,7 +17,7 @@ This Home Assistant add-on allows you to integrate your Homely devices with Home
 
 ## Prerequisites
 
-- Home Assistant OS installed
+- Home Assistant OS installed, on a 64-bit system (`amd64` or `aarch64`)
 - MQTT Add-on installed and configured in Home Assistant
 - Valid Homely account credentials
 - Homely Hub connected and operational
