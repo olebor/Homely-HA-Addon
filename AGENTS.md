@@ -16,7 +16,9 @@ This repo is public, and people rely on the add-on for a home alarm. Showing an 
   - `utils/api-changes.ts`: warns when Homely sends something unknown
   - `documentation/api-docs.md`: Homely's API docs from 2023, possibly outdated
 
-Left over from the upstream project and not used by the add-on: in the app, `Dockerfile`, `package-install.sh`, `workflows/` and the `*:docker` npm scripts; and `homely-mqtt-addon/build.sh`. There is no CI, so run the checks yourself.
+Left over from the upstream project and not used by the add-on: in the app, `Dockerfile`, `package-install.sh`, `workflows/` and the `*:docker` npm scripts; and `homely-mqtt-addon/build.sh`.
+
+CI (`.github/workflows/ci.yml`) runs the build and tests on several Node versions, and builds the add-on image for `amd64` and `aarch64`. It doesn't run ESLint or Prettier, so run those yourself.
 
 ## Commands
 

@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [18, 24, 26]
+    defaults:
+      run:
+        working-directory: homely-mqtt-addon/rootfs/app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+
+  image:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    defaults:
+      run:
+        working-directory: homely-mqtt-addon
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Home Assistant takes the base image from build.yaml, not the Dockerfile's default
+      - name: Build the add-on image
+        run: |
+          build_from=$(yq --exit-status '.build_from.${{ matrix.arch }}' build.yaml)
+          docker build --build-arg "BUILD_FROM=$build_from" --tag homely-mqtt-addon .
+      - name: Load the native sqlite3 module in the image
+        run: docker run --rm --entrypoint node homely-mqtt-addon -e "require('sqlite3')"
