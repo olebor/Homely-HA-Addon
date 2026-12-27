@@ -176,12 +176,12 @@ for (const [name, message] of [
   });
 }
 
-test('an error on an open websocket is logged without the token', async () => {
+test('a broken connection is logged without the token', async () => {
   listen();
   (await connection(1)).invalidFrame();
   await wake();
   await connection(2);
-  assert.match(log.lines.join('\n'), /error .*\[WS\] Error: /);
+  assert.match(log.lines.join('\n'), /warn .*Disconnected from Homely: /);
   assert.doesNotMatch(log.lines.join('\n'), /made-up|00000000/);
 });
 
