@@ -1,0 +1,24 @@
+configuration:
+  HOMELY_USER:
+    name: Homely e-mail
+    description: The e-mail address you log in to the Homely app with.
+  HOMELY_PASSWORD:
+    name: Homely password
+    description: The password you log in to the Homely app with.
+  MQTT_HOST:
+    name: MQTT broker
+    description: >-
+      core-mosquitto for the Mosquitto add-on, a host name, or a url such as
+      mqtts://broker.example.com:8883. Put the user name and password in their
+      own options, not in the url.
+  MQTT_PORT:
+    name: MQTT port
+    description: Usually 1883. Not used when the broker is a url.
+  MQTT_USER:
+    name: MQTT user name
+    description: >-
+      With the Mosquitto add-on, a Home Assistant user or a login from the
+      Mosquitto add-on's configuration.
+  MQTT_PASSWORD:
+    name: MQTT password
+    description: The password for the MQTT user name.
