@@ -50,7 +50,7 @@ const realSetTimeout = setTimeout;
 /** Wait for something that happens on its own, such as a network response. */
 export async function until(condition: () => unknown, what: string) {
   for (let i = 0; !condition(); i++) {
-    if (i === 2_000) throw new Error(`Timed out waiting for ${what}`);
+    if (i === 1_500) throw new Error(`Timed out waiting for ${what}`);
     await new Promise((resolve) => realSetTimeout(resolve, 2));
   }
 }

@@ -89,6 +89,8 @@ NODE_CONFIG='{"mqtt":{"enabled":false}}' npm start
 
 Tests use Vitest with `node:assert/strict`, in-memory SQLite and a mock MQTT client. Each file runs in its own process, after `test/setup.ts`. Use `recordMqtt()`, `recordLog()` and `exampleHome()` from `test/helpers.ts`, and check what is published or logged rather than internals. Every bug fix gets a regression test.
 
+For REST and the websocket, use the fake Homely in `test/fake-homely.ts`, a real server on the local machine, instead of mocking the libraries. The app's requests go to it in every test. The key in `test/tls/` was made for it. Only `http.test.ts` and `websocket.test.ts` depend on `node-fetch` and `ws`.
+
 ## Dependencies
 
 `.npmrc` blocks package versions younger than 14 days, but only npm 11.10 or newer enforces it. Commit `package-lock.json`.
