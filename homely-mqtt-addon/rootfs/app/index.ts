@@ -1,20 +1,22 @@
 import dotenv from 'dotenv';
-import config from 'config';
 import { checkLocations } from './utils/api-changes';
 import { errorSummary, logger } from './utils/logger';
 import { home, listenToSocket, locations } from './homely/api';
+import { addPoller, allPollers, POLLING } from './homely/poller';
 import { HomelyLocation } from './models/home';
 import { init } from './db/init';
 import {
+  addAlarmLocation,
   addAlarmPanel,
   alarmPanelsOffline,
-  alarmPollFailed,
+  alarmSocketConnected,
+  alarmSocketDisconnected,
+  restoreAlarmPanels,
 } from './entities/alarm-panel';
 import { panelTopics } from './entities/gateway';
-import { scheduleJob } from 'node-schedule';
 import { HomelyFeature } from './db';
 import { mqttClient, stopMqtt } from './utils/mqtt';
-import { firstOfBurst, monotonicNow, onSystemTimeSet } from './utils/clock';
+import { monotonicNow } from './utils/clock';
 import { retryWithBackoff, STARTUP_RETRY } from './utils/retry';
 import { updateAndCreateEntities } from './refresh';
 
@@ -29,76 +31,39 @@ for (const name of ['HOMELY_USER', 'HOMELY_PASSWORD']) {
   }
 }
 
-type Poll = () => Promise<boolean>;
-const polls: Poll[] = [];
-
-/**
- * Create a function that fetches and publishes everything for a location, and
- * returns whether that worked. If it is called while already running, it runs
- * once more afterwards, because the running one may have missed something.
- */
-function createPoll(locationId: string): Poll {
-  let running = false;
-  let again = false;
-  return async () => {
-    again = true;
-    if (running) return true;
-    running = true;
-    let ok = false;
-    while (again) {
-      again = false;
-      const requestedAt = monotonicNow();
-      try {
-        const homeData = await home(locationId);
-        await updateAndCreateEntities(homeData, requestedAt, locationId);
-        ok = true;
-      } catch (err) {
-        ok = false;
-        logger.error(`Poll failed: ${errorSummary(err)}`);
-        alarmPollFailed(locationId);
-      }
-    }
-    running = false;
-    return ok;
-  };
-}
-
 async function runLocation(locationId: string) {
-  const poll = createPoll(locationId);
-  polls.push(poll);
-  await retryWithBackoff(
-    async () => {
-      if (!(await poll())) throw new Error('First poll failed');
-    },
-    { ...STARTUP_RETRY, label: 'startup-home' }
-  );
-  const schedule = config.get<string | undefined>('polling.schedule');
-  const cron = schedule ?? '*/30 * * * *';
-  const job = scheduleJob(
-    cron,
-    firstOfBurst(() => void poll())
-  );
-  // Otherwise nothing is polled until the clock is back where it was
-  onSystemTimeSet(() => {
-    job.reschedule(cron);
-    void poll();
+  const poller = addPoller(locationId, async () => {
+    const requestedAt = monotonicNow();
+    const homeData = await home(locationId);
+    await updateAndCreateEntities(homeData, requestedAt, locationId);
   });
-  // Changes made while the websocket was down are not sent again
-  await listenToSocket(locationId, () => void poll());
+  poller.request(POLLING.startupMs);
+  // Doesn't wait for a poll: the alarm state also works when polling doesn't
+  await listenToSocket(
+    locationId,
+    () => {
+      alarmSocketConnected(locationId);
+      poller.socketConnected();
+    },
+    () => {
+      alarmSocketDisconnected(locationId);
+      poller.socketDisconnected();
+    }
+  );
 }
 
 // Nothing is published while the broker is away, and it may have lost what it
-// had. So start over: old alarm states aren't valid until the poll is done, and
-// all entities are announced again.
+// had. So publish the alarm states we are sure of, and let a poll announce all
+// entities again.
 mqttClient.on('connect', async () => {
-  alarmPanelsOffline();
-  if (polls.length === 0) return;
+  restoreAlarmPanels();
+  if (allPollers().length === 0) return;
   try {
     await HomelyFeature.update({ published: false }, { where: {} });
   } catch (err) {
     logger.error(`Could not reset entities: ${errorSummary(err)}`);
   }
-  polls.forEach((poll) => void poll());
+  allPollers().forEach((poller) => poller.request(0));
 });
 
 let stopping = false;
@@ -143,6 +108,7 @@ async function main() {
   logger.info(`Loaded ${homes.length} homes`);
 
   // Separately, so that a problem with one location doesn't affect the others
+  homes.forEach(({ locationId }) => addAlarmLocation(locationId));
   for (const { locationId } of homes) {
     runLocation(locationId).catch((err) =>
       logger.error(`A location stopped working: ${errorSummary(err)}`)

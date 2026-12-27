@@ -66,11 +66,11 @@ export function typeName(value: unknown): string {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeName(value) === 'object';
 
-/** `feature.state` -> expected type, for everything published as a sensor. */
-const MAPPED = new Map<string, string>(
+/** `feature.state` -> its sensor, for everything published as a sensor. */
+const MAPPED = new Map<string, (typeof sensors)[number]>(
   sensors.map((s) => {
     const [feature, , state] = String(s.path).split('.');
-    return [`${feature}.${state}`, s.format];
+    return [`${feature}.${state}`, s] as const;
   })
 );
 
@@ -82,7 +82,15 @@ const KNOWN_UNMAPPED = new Set([
   'setup.sensitivitylevel',
   'metering.check',
   'report.locked', // duplicates lock.state on Yale Doorman
-  'report.doorclosed', // Yale Doorman door position
+  // About codes and cards. Their values can be private.
+  'report.added',
+  'report.deleted',
+  'report.unknowncard',
+  'report.lockmodel',
+  'report.lowbat', // low battery; Yale Doorman V2N has no battery.low
+  'report.partofalarm',
+  'report.securesensor',
+  'lock.language',
   'thermostat.LocalTemperature',
   'thermostat.AbsMinHeatSetpointLimit',
   'thermostat.AbsMaxHeatSetpointLimit',
@@ -92,13 +100,21 @@ const KNOWN_UNMAPPED = new Set([
   'thermostat.SystemMode',
 ]);
 
+/** States that Homely normally sends as `{}`, until they get a value. */
+const OFTEN_EMPTY = new Set([
+  'alarm.tamper',
+  'report.added',
+  'report.deleted',
+  'report.unknowncard',
+]);
+
 const isKnownUnmapped = (name: string) =>
   KNOWN_UNMAPPED.has(name) || /^thermostat\.mf\d+$/.test(name);
 
 /** Check one state value, from either the REST API or the websocket. */
 export function checkState(feature: unknown, state: unknown, value: unknown) {
   const name = `${feature}.${state}`;
-  const expected = MAPPED.get(name);
+  const expected = MAPPED.get(name)?.format;
   const actual = typeName(value);
   if (expected === undefined) {
     if (!isKnownUnmapped(name)) {
@@ -211,6 +227,8 @@ function checkDevice(device: unknown) {
     }
     for (const [state, entry] of Object.entries(states)) {
       if (!isObject(entry) || !('value' in entry)) {
+        const isEmpty = isObject(entry) && Object.keys(entry).length === 0;
+        if (isEmpty && OFTEN_EMPTY.has(`${feature}.${state}`)) continue;
         reportApiChange(
           `State "${safeName(feature)}.${safeName(state)}" has no "value" field`
         );
@@ -225,9 +243,12 @@ function checkDevice(device: unknown) {
   const seen = seenStates.get(device.id) ?? new Set<string>();
   seenStates.set(device.id, seen);
   for (const name of seen) {
-    if (MAPPED.has(name) && !present.has(name)) {
+    const sensor = MAPPED.get(name);
+    if (sensor && !present.has(name)) {
       reportApiChange(
-        `State "${name}" no longer has a value for one of the devices; Home Assistant keeps the last one`
+        `State "${name}" no longer has a value for one of the devices; Home Assistant ${
+          sensor.unknownWithoutValue ? 'shows unknown' : 'keeps the last one'
+        }`
       );
     }
   }

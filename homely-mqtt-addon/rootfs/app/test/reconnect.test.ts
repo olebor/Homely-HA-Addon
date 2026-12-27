@@ -28,6 +28,7 @@ let mqtt: ReturnType<typeof recordMqtt>;
 let log: ReturnType<typeof recordLog>;
 let monotonic = 1;
 let connected = 0;
+let disconnected = 0;
 let wakes = 0;
 beforeEach(() => {
   resetApiChanges();
@@ -35,6 +36,7 @@ beforeEach(() => {
   mqtt = recordMqtt();
   log = recordLog();
   connected = 0;
+  disconnected = 0;
   wakes = 0;
   vi.spyOn(performance, 'now').mockImplementation(() => monotonic);
   vi.spyOn(Math, 'random').mockImplementation(() => 0.5); // no jitter
@@ -53,7 +55,12 @@ afterEach(async () => {
   }
 });
 
-const listen = () => void listenToSocket(LOCATION, () => connected++);
+const listen = () =>
+  void listenToSocket(
+    LOCATION,
+    () => connected++,
+    () => disconnected++
+  );
 
 /** Wait for a connection, counted from the start of the test. */
 const connection = async (n: number) => {
@@ -101,6 +108,15 @@ test('connects with the location and the token', async () => {
   const { query } = await connection(1);
   assert.equal(query.get('locationId'), LOCATION);
   assert.equal(query.get('token'), 'Bearer my-token');
+});
+
+test('tells when the websocket connects and disconnects', async () => {
+  listen();
+  const socket = await connection(1);
+  assert.equal(disconnected, 0);
+  socket.drop();
+  await until(() => disconnected, 'the disconnect');
+  assert.deepEqual([connected, disconnected], [1, 1]);
 });
 
 test('handles events in the order they arrive', async () => {
@@ -189,7 +205,7 @@ test('varies the wait', async () => {
   vi.spyOn(Math, 'random').mockImplementation(() => 0);
   homely.websocket = 'refuse';
   listen();
-  assert.equal(await wake(), 1.6);
+  assert.equal(await wake(), 1);
 });
 
 test('waits longer after each failed attempt, up to five minutes', async () => {

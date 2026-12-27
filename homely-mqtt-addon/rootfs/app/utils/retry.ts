@@ -10,9 +10,15 @@ export interface RetryOptions {
 export const sleep = (ms: number) =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Vary a delay by up to 20% either way. */
-export const withJitter = (ms: number) =>
-  Math.round(ms * (0.8 + Math.random() * 0.4));
+/** Vary a delay by up to a fraction of it either way. */
+export const withJitter = (ms: number, fraction = 0.2) =>
+  Math.round(ms * (1 - fraction + Math.random() * 2 * fraction));
+
+/**
+ * For retries. An outage hits all installations at the same moment, so they
+ * need more spread to not all come back together.
+ */
+export const withRetryJitter = (ms: number) => withJitter(ms, 0.5);
 
 /** Call a function until it succeeds. */
 export async function retryWithBackoff<T>(
@@ -31,7 +37,7 @@ export async function retryWithBackoff<T>(
     try {
       return await fn();
     } catch (err) {
-      const waitMs = Math.min(withJitter(delay), maxDelayMs);
+      const waitMs = withRetryJitter(delay);
       logger.warn(
         { error: errorSummary(err), label: opts.label, attempt, waitMs },
         'retry attempt failed'

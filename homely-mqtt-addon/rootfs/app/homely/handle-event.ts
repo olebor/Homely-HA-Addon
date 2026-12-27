@@ -1,6 +1,14 @@
 import { HomelyFeature } from '../db';
-import { alarmStateFromSocket } from '../entities/alarm-panel';
-import { markLive, publish } from '../entities/publish-entity-changes';
+import {
+  alarmSocketAlive,
+  alarmStateFromSocket,
+} from '../entities/alarm-panel';
+import {
+  isDeviceOffline,
+  markLive,
+  publishState,
+} from '../entities/publish-entity-changes';
+import { sensors } from '../sensors';
 import {
   checkFields,
   checkState,
@@ -8,6 +16,10 @@ import {
   safeName,
 } from '../utils/api-changes';
 import { logger } from '../utils/logger';
+import { requestPollForEvent } from './poller';
+
+/** Homely can be slow to notice that a device is back. */
+const ONLINE_REPEAT_MS = 10 * 60_000;
 
 /**
  * Handle one event from the Homely websocket.
@@ -27,8 +39,17 @@ export async function handleEvent(event: any, socketLocationId: string) {
       if (typeof data?.deviceId !== 'string' || !Array.isArray(data.changes)) {
         return;
       }
+      alarmSocketAlive(socketLocationId);
+      // Only a poll tells whether a device is online
+      if (isDeviceOffline(data.deviceId)) {
+        requestPollForEvent(
+          socketLocationId,
+          `${data.deviceId} online`,
+          ONLINE_REPEAT_MS
+        );
+      }
       for (const change of data.changes) {
-        await handleChange(data.deviceId, change);
+        await handleChange(data.deviceId, change, socketLocationId);
       }
       return;
     }
@@ -40,13 +61,19 @@ export async function handleEvent(event: any, socketLocationId: string) {
       alarmStateFromSocket(data?.locationId, socketLocationId, data?.state);
       return;
     default:
+      // It could be a new name for an alarm event
+      requestPollForEvent(socketLocationId, 'unknown event');
       reportApiChange(
         `Unknown websocket event type "${safeName(event?.type)}"; it is ignored`
       );
   }
 }
 
-async function handleChange(deviceId: string, change: any) {
+async function handleChange(
+  deviceId: string,
+  change: any,
+  socketLocationId: string
+) {
   checkFields('websocket state change', change, {
     feature: 'string',
     stateName: 'string',
@@ -60,15 +87,16 @@ async function handleChange(deviceId: string, change: any) {
   const { feature: featureName, stateName, value } = change;
   checkState(featureName, stateName, value);
 
+  const path = `${featureName}.states.${stateName}.value`;
   const feature = await HomelyFeature.findOne({
-    where: {
-      device_id: deviceId,
-      path: `${featureName}.states.${stateName}.value`,
-    },
+    where: { device_id: deviceId, path },
   });
   if (!feature) {
-    // Unknown states are reported above. A known one gets its entity from the
-    // next poll, for example when a device has just been added.
+    // Unknown states are reported above. A known one gets its entity from a
+    // poll, for example when a device has just been added.
+    if (value != null && sensors.some((s) => s.path === path)) {
+      requestPollForEvent(socketLocationId, `${deviceId} ${path}`);
+    }
     logger.debug(
       `[WS] No entity for ${safeName(featureName)}.${safeName(stateName)}`
     );
@@ -83,5 +111,5 @@ async function handleChange(deviceId: string, change: any) {
         : '')
   );
   markLive(feature.state_topic);
-  publish(feature.state_topic, value);
+  publishState(feature, value);
 }

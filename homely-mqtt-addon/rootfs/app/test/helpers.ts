@@ -1,3 +1,4 @@
+import { performance } from 'node:perf_hooks';
 import { vi } from 'vitest';
 import { logger } from '../utils/logger';
 import { mqttClient } from '../utils/mqtt';
@@ -55,6 +56,26 @@ export async function until(condition: () => unknown, what: string) {
   }
 }
 
+/** Kept between tests, because a monotonic clock never goes back. */
+let now = 0;
+
+/** Control the timers and `monotonicNow()`. Moves in steps, so async work can run. */
+export function mockClock() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  now = Math.max(now, performance.now());
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  return {
+    async advance(ms: number, stepMs = 1_000) {
+      for (let left = ms; left > 0; left -= stepMs) {
+        const step = Math.min(left, stepMs);
+        now += step;
+        vi.advanceTimersByTime(step);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    },
+  };
+}
+
 const state = (value: unknown) => ({
   value,
   lastUpdated: '2024-01-01T00:00:00.000Z',
@@ -101,8 +122,31 @@ export function exampleHome(alarmState: unknown = 'DISARMED', id = 'loc-1') {
         alarm: { states: { flood: state(false) } },
       }),
       device('lock', 'Lock', {
-        lock: { states: { state: state(true) } },
-        report: { states: { event: state('opened') } },
+        lock: {
+          states: {
+            state: state(true),
+            autorelocktime: state(0),
+            soundvolume: state(1),
+            language: state('en'),
+          },
+        },
+        report: {
+          states: {
+            event: state('opened'),
+            doorclosed: state(true),
+            Broken: state(false),
+            autolock: state(false),
+            errorcode: state('Success'),
+            added: state('text about a code'),
+            deleted: {},
+            unknowncard: {},
+            locked: state(true),
+            lowbat: state(false),
+            securesensor: state(false),
+            lockmodel: state('model'),
+            partofalarm: state(false),
+          },
+        },
       }),
     ],
   } as any;

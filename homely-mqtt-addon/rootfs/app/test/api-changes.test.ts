@@ -9,7 +9,6 @@ import {
   resetApiChanges,
   safeName,
 } from '../utils/api-changes';
-import { firstOfBurst, onSystemTimeSet } from '../utils/clock';
 import { errorSummary } from '../utils/logger';
 import { exampleHome, recordLog } from './helpers';
 
@@ -46,6 +45,27 @@ test('null values and an empty location are normal', () => {
     findings((h) => (h.devices = [])),
     []
   );
+});
+
+test('states that are often empty give no findings until they lose a value', () => {
+  const home = exampleHome();
+  const { tamper } = home.devices[0].features.alarm.states;
+  const { added } = home.devices[4].features.report.states;
+  home.devices[0].features.alarm.states.tamper = {};
+  home.devices[4].features.report.states.added = {};
+  checkHome(home);
+  home.devices[0].features.alarm.states.tamper = tamper;
+  home.devices[4].features.report.states.added = added;
+  checkHome(home);
+  assert.deepEqual(log.changes(), []);
+  for (const state of ['added', 'deleted', 'unknowncard']) {
+    checkState('report', state, 'text about a code');
+  }
+  assert.deepEqual(log.changes(), []);
+  home.devices[0].features.alarm.states.tamper = {};
+  checkHome(home);
+  assert.equal(log.changes().length, 1);
+  assert.match(log.changes()[0], /"alarm.tamper" no longer has a value/);
 });
 
 const cases: Array<[string, (home: any) => void, RegExp]> = [
@@ -90,6 +110,16 @@ const cases: Array<[string, (home: any) => void, RegExp]> = [
     /"battery.low" has no "value"/,
   ],
   [
+    'renamed value of an often empty state',
+    (h) => (h.devices[0].features.alarm.states.tamper = { val: 'secret' }),
+    /"alarm.tamper" has no "value"/,
+  ],
+  [
+    'null instead of an often empty state',
+    (h) => (h.devices[0].features.alarm.states.tamper = null),
+    /"alarm.tamper" has no "value"/,
+  ],
+  [
     'new field',
     (h) => (h.devices[0].firmware = 'secret'),
     /New field "firmware" in device/,
@@ -108,10 +138,12 @@ test('reports a state that stops having a value', () => {
   const home = exampleHome();
   checkHome(home);
   delete home.devices[0].features.battery.states.voltage;
+  delete home.devices[4].features.report.states.doorclosed;
   checkHome(home);
   checkHome(home);
-  assert.equal(log.changes().length, 1);
-  assert.match(log.changes()[0], /"battery.voltage" no longer has a value/);
+  assert.equal(log.changes().length, 2);
+  assert.match(log.changes()[0], /"battery.voltage" no longer .* keeps the/);
+  assert.match(log.changes()[1], /"report.doorclosed" no longer .* unknown/);
 });
 
 test('reports unexpected locations', () => {
@@ -121,37 +153,6 @@ test('reports unexpected locations', () => {
   checkLocations({});
   assert.equal(log.changes().length, 3);
   assert.doesNotMatch(log.lines.join(), /secret/);
-});
-
-test('notices when the system time is set', () => {
-  let tick = () => {};
-  vi.spyOn(globalThis, 'setInterval').mockImplementation(((
-    callback: () => void
-  ) => {
-    tick = callback;
-    return { unref() {} };
-  }) as unknown as typeof setInterval);
-  let calls = 0;
-  onSystemTimeSet(() => calls++);
-  tick();
-  assert.equal(calls, 0);
-  const real = Date.now;
-  vi.spyOn(Date, 'now').mockImplementation(() => real() - 3600_000);
-  tick();
-  tick();
-  assert.equal(calls, 1);
-});
-
-test('runs once for a burst of scheduled calls', () => {
-  let now = 0;
-  vi.spyOn(performance, 'now').mockImplementation(() => now);
-  let calls = 0;
-  const run = firstOfBurst(() => calls++);
-  for (; now < 5000; now += 10) run();
-  assert.equal(calls, 1);
-  now += 1000;
-  run();
-  assert.equal(calls, 2);
 });
 
 test('survives anything', () => {

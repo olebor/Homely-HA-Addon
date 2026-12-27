@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test, vi } from 'vitest';
+import { monotonicNow } from '../utils/clock';
 import { retryWithBackoff, withJitter } from '../utils/retry';
-import { recordLog } from './helpers';
+import { mockClock, recordLog } from './helpers';
 
 let log: ReturnType<typeof recordLog>;
 beforeEach(() => {
@@ -62,15 +63,33 @@ test('has a delay without options', async () => {
   );
 });
 
-test('varies the delay by up to 20%, but not above the limit', async () => {
+test('varies the delay by up to half, also at the limit', async () => {
   const random = vi.spyOn(Math, 'random');
   const options = { initialDelayMs: 1_000, maxDelayMs: 2_000 };
   random.mockImplementation(() => 0);
   assert.equal(withJitter(1_000), 800);
-  assert.deepEqual((await retry(3, options)).waits, [800, 1_600, 1_600]);
+  assert.deepEqual((await retry(3, options)).waits, [500, 1_000, 1_000]);
   random.mockImplementation(() => 1 - Number.EPSILON);
   assert.equal(withJitter(1_000), 1_200);
-  assert.deepEqual((await retry(3, options)).waits, [1_200, 2_000, 2_000]);
+  assert.deepEqual((await retry(3, options)).waits, [1_500, 3_000, 3_000]);
+});
+
+test('waits still vary when they have reached the maximum', async () => {
+  const clock = mockClock();
+  const randoms = [0.6, 0.7, 0.8, 0.9];
+  vi.spyOn(Math, 'random').mockImplementation(() => randoms.shift() ?? 0.5);
+  const calls: number[] = [];
+  const done = retryWithBackoff(
+    async () => {
+      calls.push(monotonicNow());
+      if (calls.length < 5) throw new Error('status 503');
+    },
+    { label: 'test', initialDelayMs: 100_000, maxDelayMs: 100_000 }
+  );
+  await clock.advance(600_000);
+  await done;
+  const waits = calls.slice(1).map((at, i) => at - calls[i]);
+  assert.equal(new Set(waits).size, 4, waits.join(' '));
 });
 
 test('logs why it failed, without a token', async () => {

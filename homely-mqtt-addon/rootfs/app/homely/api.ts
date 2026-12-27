@@ -4,10 +4,11 @@ import io from 'socket.io-client';
 import { authenticator } from './auth';
 import { handleEvent } from './handle-event';
 import { agent, HTTP_TIMEOUT_MS, readJson } from './http';
+import { requestPollForEvent } from './poller';
 import { reportApiChange, safeName } from '../utils/api-changes';
 import { monotonicNow } from '../utils/clock';
 import { errorSummary, logger } from '../utils/logger';
-import { sleep, WS_RETRY, withJitter } from '../utils/retry';
+import { sleep, WS_RETRY, withRetryJitter } from '../utils/retry';
 import config from 'config';
 import { Config } from '../models/config';
 
@@ -58,7 +59,7 @@ export const home = (locationId: string) =>
  * some of them where nothing can catch it, which would stop the process.
  * Also reports messages sent under another name than `event`.
  */
-function guardMessages(socket: SocketIOClient.Socket) {
+function guardMessages(socket: SocketIOClient.Socket, locationId: string) {
   const { engine } = socket.io as unknown as {
     engine: {
       onPacket: (packet: unknown) => void;
@@ -81,6 +82,7 @@ function guardMessages(socket: SocketIOClient.Socket) {
   internal.onevent = function (packet) {
     const name = packet.data?.[0];
     if (name !== 'event') {
+      requestPollForEvent(locationId, 'unknown message');
       reportApiChange(
         `Unknown websocket message "${safeName(name)}"; it is ignored`
       );
@@ -118,7 +120,7 @@ async function connectOnce(
       },
     } as SocketIOClient.ConnectOpts
   );
-  guardMessages(socket);
+  guardMessages(socket, locationId);
 
   // One at a time, so that quick on/off changes are published in order
   let queue = Promise.resolve();
@@ -175,10 +177,12 @@ async function connectOnce(
  * been stable for a while, also when Homely accepts and then drops us.
  * @param locationId
  * @param onConnected called each time a connection is made
+ * @param onDisconnected called each time a connection is lost
  */
 export async function listenToSocket(
   locationId: string,
-  onConnected: () => void
+  onConnected: () => void,
+  onDisconnected: () => void
 ): Promise<never> {
   let delay: number = WS_RETRY.initialDelayMs;
   while (true) {
@@ -188,6 +192,7 @@ export async function listenToSocket(
       logger.info('[WS] Connected to Homely');
       onConnected();
       const reason = await closed;
+      onDisconnected();
       logger.warn(`[WS] Disconnected from Homely: ${reason}`);
       if (monotonicNow() - connectedAt >= WS_RETRY.stableAfterMs) {
         delay = WS_RETRY.initialDelayMs;
@@ -195,7 +200,7 @@ export async function listenToSocket(
     } catch (err) {
       logger.warn(`[WS] Could not connect: ${errorSummary(err)}`);
     }
-    const waitMs = withJitter(delay);
+    const waitMs = withRetryJitter(delay);
     logger.info(`[WS] Reconnecting in ${Math.round(waitMs / 1000)} s`);
     await sleep(waitMs);
     delay = Math.min(delay * 2, WS_RETRY.maxDelayMs);

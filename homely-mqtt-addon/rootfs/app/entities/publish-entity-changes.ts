@@ -18,6 +18,22 @@ export const markLive = (stateTopic: string) => {
 export const isOutdated = (stateTopic: string, requestedAt: number) =>
   (liveUpdates.get(stateTopic) ?? -Infinity) >= requestedAt;
 
+/** Devices that were offline in the last poll. */
+const offlineDevices = new Set<string>();
+
+export const isDeviceOffline = (deviceId: string) =>
+  offlineDevices.has(deviceId);
+
+export const publishOnline = (
+  deviceId: string,
+  availabilityTopic: string,
+  online: boolean
+) => {
+  if (online) offlineDevices.delete(deviceId);
+  else offlineDevices.add(deviceId);
+  publish(availabilityTopic, online ? 'online' : 'offline');
+};
+
 /**
  * Publishes the state of all discovered devices to MQTT
  * @param discoveredDevices
@@ -34,9 +50,28 @@ export const publishEntityChanges = (
     const device = devices.find((d) => d.id === feature.device_id);
     const value = getValueByPath(device?.features, feature.path);
     logger.debug(`Publishing state for ${feature.name}`);
-    publish(feature.state_topic, value);
+    publishState(feature, value);
   }
   logger.info(`Poll done: published ${discoveredDevices.length} sensor states`);
+};
+
+/** Home Assistant shows a sensor with this payload as "unknown". */
+const STATE_UNKNOWN = 'None';
+
+const isPlain = (value: unknown) =>
+  ['string', 'number', 'boolean'].includes(typeof value);
+
+/** Publish the state of an entity. */
+export const publishState = (
+  feature: InferCreationAttributes<HomelyFeature>,
+  value: unknown
+) => {
+  const usable =
+    feature.format === 'boolean' ? typeof value === 'boolean' : isPlain(value);
+  publish(
+    feature.state_topic,
+    feature.unknown_without_value && !usable ? STATE_UNKNOWN : value
+  );
 };
 
 /**
@@ -49,7 +84,7 @@ export const publishEntityChanges = (
  */
 export const publish = (stateTopic: string, value: unknown) => {
   if (!mqttClient.connected) return;
-  if (!['string', 'number', 'boolean'].includes(typeof value)) return;
+  if (!isPlain(value)) return;
   if (typeof value === 'boolean') {
     value = value ? 'ON' : 'OFF';
   }

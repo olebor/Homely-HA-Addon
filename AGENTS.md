@@ -9,9 +9,9 @@ This repo is public, and people rely on the add-on for a home alarm. Showing an 
 - `homely-mqtt-addon/`: the add-on. `config.yaml` (options and version), `translations/en.yaml` (names and descriptions of the options), `Dockerfile`, `run.sh` (turns options into environment variables), `CHANGELOG.md`, `DOCS.md` (the user documentation, shown on the add-on's Documentation tab).
 - `README.md`: the landing page on GitHub. Keep details in `DOCS.md` and link to it.
 - `homely-mqtt-addon/rootfs/app/`: the TypeScript app, called "the app" below. Run all npm commands here.
-  - `index.ts`: startup, polling schedule, reconnects and shutdown
+  - `index.ts`: startup, reconnects and shutdown
   - `refresh.ts`: handles one poll, from response to published states
-  - `homely/`: login, REST and websocket
+  - `homely/`: login, REST, websocket and the polling schedule
   - `entities/`: discovery payloads, state publishing, alarm panel
   - `sensors/`: one file per supported state, listed in `sensors/index.ts`
   - `utils/api-changes.ts`: warns when Homely sends something unknown
@@ -47,7 +47,7 @@ NODE_CONFIG='{"mqtt":{"enabled":false}}' npm start
 
 ## How data flows
 
-1. Every 5 minutes, and each time the websocket or broker connects, the app polls each location. The poll creates entities and publishes all states.
+1. About every hour (5 minutes while the websocket is down), and each time the websocket or broker connects, the app polls each location. Homely limits these calls, so don't add more: request them through `homely/poller.ts`, and keep the jitter that stops installations from calling in step. The poll creates entities and publishes all states.
 2. Between polls, websocket events update single states.
 3. SQLite is only a cache of entities, and is reset on every start (`database.reset` in `config/local.yml`). Keep it that way: the reset is what announces entities again after an update.
 
@@ -63,7 +63,8 @@ NODE_CONFIG='{"mqtt":{"enabled":false}}' npm start
 
 **Alarm state.**
 - An unknown state makes the panel unavailable. Never guess, and never keep the old state.
-- The panel is also unavailable until the first successful poll, after three failed polls in a row, and when the bridge stops.
+- The panel is also unavailable until the first alarm state arrives, and when the bridge stops.
+- Failed polls alone don't make it unavailable: Homely's home endpoint can be down for weeks while the websocket works. It turns unavailable 15 minutes after the state could last be trusted, after 2 hours without any event or poll while the websocket is connected, or after 24 hours with only other events.
 - Handle the alarm state before devices, so a broken device can't block it.
 
 **Order and outages.**
@@ -85,7 +86,7 @@ NODE_CONFIG='{"mqtt":{"enabled":false}}' npm start
 3. Add it to `exampleHome()` in `test/helpers.ts`, and to the expected entities in `test/bridge.test.ts`.
 4. Add it to the entity table in `DOCS.md`.
 
-`publish()` turns booleans into `ON` / `OFF`. Check what `ON` means for the device class: locks are inverted in `discoveryPayload`.
+`publish()` turns booleans into `ON` / `OFF`. Check what `ON` means for the device class, and set `inverted` if Homely's `true` is Home Assistant's off, as for locks and their doors. Set `unknownWithoutValue` on new lock sensors, so that they don't keep an old state when Homely stops sending one: `lockStatesWithoutValue` in `entities/discover.ts` handles values that are missing from a poll, and only knows locks. The older sensors keep the last state, and changing that is up to the maintainer.
 
 ## Tests
 

@@ -8,6 +8,7 @@ const sensor: Sensor<Feature<'lock', 'state'>> = {
   name: 'lock',
   deviceSuffix: 'state',
   deviceClass: 'lock',
+  inverted: true,
 };
 
 export { sensor };

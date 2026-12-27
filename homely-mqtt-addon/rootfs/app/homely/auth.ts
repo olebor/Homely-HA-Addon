@@ -19,6 +19,14 @@ const uri = `https://${host}/homely`;
 const expiresAt = (expiresIn: number) =>
   Date.now() + (expiresIn - Math.min(50, expiresIn * 0.1)) * 1000;
 
+function setExpiry(token: Token) {
+  token.exp = expiresAt(token.expires_in);
+  // Without a lifetime, try the refresh token anyway
+  token.refresh_exp = token.refresh_expires_in
+    ? expiresAt(token.refresh_expires_in)
+    : Infinity;
+}
+
 class Authentication {
   private token?: Token;
   private pending?: Promise<Token>;
@@ -56,7 +64,7 @@ class Authentication {
       );
       throw new Error('Homely auth returned malformed token payload');
     }
-    token.exp = expiresAt(token.expires_in);
+    setExpiry(token);
     this.token = token;
     logger.debug(
       `Authenticated. Token expires at ${new Date(token.exp).toISOString()}`
@@ -93,7 +101,7 @@ class Authentication {
     ) {
       throw new Error('Homely refresh-token returned malformed token payload');
     }
-    refreshed.exp = expiresAt(refreshed.expires_in);
+    setExpiry(refreshed);
     this.token = refreshed;
     return refreshed;
   }
@@ -125,7 +133,7 @@ class Authentication {
       logger.debug('Using cached token');
       return this.token;
     }
-    if (this.token) {
+    if (this.token && this.token.refresh_exp > Date.now()) {
       logger.debug('Refreshing token');
       try {
         return await this.refreshToken(this.token.refresh_token);

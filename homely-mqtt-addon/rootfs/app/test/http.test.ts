@@ -23,6 +23,7 @@ test('uses a new connection for every request', async () => {
     access_token: 'old',
     refresh_token: 'old',
     exp: 0,
+    refresh_exp: Infinity,
   } as Token;
   await assert.rejects(authenticator.getToken());
   vi.spyOn(authenticator, 'getToken').mockImplementation(
@@ -37,4 +38,24 @@ test('uses a new connection for every request', async () => {
     { path: '/homely/locations', reused: false },
     { path: '/homely/home/loc-1', reused: false },
   ]);
+});
+
+test('logs in again when the refresh token has expired too', async () => {
+  vi.restoreAllMocks();
+  const paths: unknown[] = [];
+  vi.spyOn(https, 'request').mockImplementation(((
+    options: https.RequestOptions
+  ) => {
+    paths.push(options.path);
+    const request = new PassThrough();
+    setImmediate(() => request.emit('error', new Error('refused')));
+    return Object.assign(request, { abort: () => undefined });
+  }) as unknown as typeof https.request);
+  (authenticator as unknown as { token: Token }).token = {
+    refresh_token: 'old',
+    exp: 0,
+    refresh_exp: 0,
+  } as Token;
+  await assert.rejects(authenticator.getToken());
+  assert.deepEqual(paths, ['/homely/oauth/token']);
 });

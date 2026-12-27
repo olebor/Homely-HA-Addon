@@ -24,7 +24,11 @@ test('connects with ws, not with the WebSocket built into Node', async () => {
       return Object.assign(request, { abort: () => undefined });
     }) as unknown as typeof https.get)
   );
-  void listenToSocket('loc-1', () => undefined);
+  void listenToSocket(
+    'loc-1',
+    () => undefined,
+    () => undefined
+  );
 
   const timeout = new Promise<string>((resolve) =>
     setTimeout(resolve, 2_000, 'https.get was not used').unref()

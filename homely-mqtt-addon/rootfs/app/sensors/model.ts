@@ -114,6 +114,16 @@ type _Sensor<T = object> = {
    * Home assistant state class, e.g 'total' or 'measurement'. Used by home assistant to know if e.g. statistics should be created.
    */
   stateClass?: string;
+  /**
+   * Set when `true` from Homely means "off" in Home Assistant. Its `lock` class uses on for unlocked and its
+   * `door` class uses on for open, while Homely sends `true` for locked and closed.
+   */
+  inverted?: boolean;
+  /**
+   * Become unknown when Homely stops sending a usable value, so that an old "closed" doesn't look current.
+   * The sensors without this keep the last state.
+   */
+  unknownWithoutValue?: boolean;
 };
 
 export type SensorWithName<T = object> = Omit<_Sensor<T>, 'getName'>;
