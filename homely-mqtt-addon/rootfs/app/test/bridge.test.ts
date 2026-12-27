@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { afterEach, before, beforeEach, mock, test } from 'node:test';
+import { afterEach, beforeAll, beforeEach, test, vi } from 'vitest';
 import { init } from '../db/init';
 import { handleEvent } from '../homely/handle-event';
 import { updateAndCreateEntities } from '../refresh';
@@ -10,13 +10,15 @@ import { exampleHome, recordLog, recordMqtt } from './helpers';
 
 let mqtt: ReturnType<typeof recordMqtt>;
 let log: ReturnType<typeof recordLog>;
-before(() => init());
+// Publishing the discovery messages takes some seconds in a few tests
+vi.setConfig({ testTimeout: 30_000 });
+beforeAll(() => init());
 beforeEach(() => {
   resetApiChanges();
   mqtt = recordMqtt();
   log = recordLog();
 });
-afterEach(() => mock.restoreAll());
+afterEach(() => vi.restoreAllMocks());
 
 const poll = (home: any) =>
   updateAndCreateEntities(home, monotonicNow() + 1, 'loc-1');

@@ -6,3 +6,5 @@ process.env.NODE_CONFIG = JSON.stringify({
   database: { connection: { storage: ':memory:' } },
 });
 process.env.SUPPRESS_NO_CONFIG_WARNING = '1';
+// Vitest sets it, and `config` would look for other files than in the add-on
+delete process.env.NODE_ENV;

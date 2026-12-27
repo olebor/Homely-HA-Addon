@@ -30,8 +30,8 @@ Use **Node 24**, which the add-on image ships. The build and tests also work on 
 cd homely-mqtt-addon/rootfs/app
 npm ci
 npm run build                 # also the type check, but not for test/
-npm test                      # needs no broker, account or database file
-node -r ts-node/register -r ./test/setup.ts --test test/alarm.test.ts   # one file
+npm test                      # type check and Vitest; needs no broker, account or database file
+npx vitest run test/alarm.test.ts   # one file, without the type check
 npx eslint --ext .ts .
 npx prettier --check '**/*.ts'
 ```
@@ -87,11 +87,13 @@ NODE_CONFIG='{"mqtt":{"enabled":false}}' npm start
 
 ## Tests
 
-Tests use Node's built-in runner, with in-memory SQLite and a mock MQTT client. Use `recordMqtt()`, `recordLog()` and `exampleHome()` from `test/helpers.ts`, and check what is published or logged rather than internals. Every bug fix gets a regression test.
+Tests use Vitest with `node:assert/strict`, in-memory SQLite and a mock MQTT client. Each file runs in its own process, after `test/setup.ts`. Use `recordMqtt()`, `recordLog()` and `exampleHome()` from `test/helpers.ts`, and check what is published or logged rather than internals. Every bug fix gets a regression test.
 
 ## Dependencies
 
 `.npmrc` blocks package versions younger than 14 days, but only npm 11.10 or newer enforces it. Commit `package-lock.json`.
+
+`overrides` in `package.json` lets Vitest accept the older `@types/node`. That package also ends up in the image, through `sequelize`, so raising it changes what users install. Remove the override when it is raised to 24.
 
 ## Releases
 
