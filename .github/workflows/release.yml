@@ -1,0 +1,31 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [homely-mqtt-addon/config.yaml]
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tag and publish a new version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(.github/scripts/release.sh version)
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "v$version is already released"
+            exit 0
+          fi
+          .github/scripts/release.sh notes "$version" > notes.md
+          gh release create "v$version" --target "$GITHUB_SHA" --title "$version" --notes-file notes.md
