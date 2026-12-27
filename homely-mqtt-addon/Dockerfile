@@ -1,16 +1,18 @@
-ARG BUILD_FROM=ghcr.io/home-assistant/amd64-base:3.19
+# Not through BUILD_FROM: older Supervisors pass their own value for it, and
+# newer ones none
+FROM ghcr.io/home-assistant/base:3.24-2026.11.1 AS base
+RUN apk add --no-cache nodejs~=24
 
-FROM ${BUILD_FROM} AS build
-# The compiler is for sqlite3, which has no ready-made binary for every architecture
-RUN apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/v3.18/main nodejs~=18 npm python3 make g++
+FROM base AS build
+RUN apk add --no-cache npm
 WORKDIR /app
 COPY rootfs/app/package.json rootfs/app/package-lock.json ./
+# Needs no compiler: sqlite3 has ready-made binaries for amd64 and aarch64
 RUN npm ci
 COPY rootfs/app ./
 RUN npm run build && npm prune --omit=dev
 
-FROM ${BUILD_FROM}
-RUN apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/v3.18/main nodejs~=18
+FROM base
 WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules

@@ -4,11 +4,8 @@ slug: "homely_mqtt_bridge"
 description: "Bridge between Homely devices and MQTT using existing homely-mqtt library"
 url: "https://github.com/olebor/Homely-HA-Addon"
 arch:
-  - armhf
-  - armv7
   - aarch64
   - amd64
-  - i386
 startup: application
 boot: auto
 services:

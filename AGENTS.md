@@ -22,7 +22,9 @@ CI (`.github/workflows/ci.yml`) runs the build and tests on several Node version
 
 ## Commands
 
-Use **Node 18**, which the add-on image ships. The build and tests also work on Node 24 and 26.
+Use **Node 24**, which the add-on image ships. The build and tests also work on Node 26.
+
+`npm ci` downloads a ready-made `sqlite3` that needs glibc 2.38 (Debian 13, Ubuntu 24.04) or musl. On older systems, such as the `node:24` image, `require('sqlite3')` fails with "GLIBC_2.38 not found". Build it there with `npm_config_build_from_source=true npm ci`.
 
 ```sh
 cd homely-mqtt-addon/rootfs/app
@@ -89,7 +91,7 @@ Tests use Node's built-in runner, with in-memory SQLite and a mock MQTT client. 
 
 ## Dependencies
 
-`.npmrc` blocks package versions younger than 14 days, but only npm 11.10 or newer enforces it. Node 18 comes with an older npm, so use a newer one when changing dependencies, and commit `package-lock.json`.
+`.npmrc` blocks package versions younger than 14 days, but only npm 11.10 or newer enforces it. Commit `package-lock.json`.
 
 ## Releases
 
