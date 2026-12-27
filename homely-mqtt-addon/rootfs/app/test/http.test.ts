@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import https from 'node:https';
+import { PassThrough } from 'node:stream';
+import { mock, test } from 'node:test';
+import { home, locations } from '../homely/api';
+import { authenticator } from '../homely/auth';
+import { Token } from '../models/token';
+
+test('uses a new connection for every request', async () => {
+  const requests: Array<{ path: unknown; reused: boolean }> = [];
+  mock.method(https, 'request', (options: https.RequestOptions) => {
+    const agent = (options.agent || https.globalAgent) as https.Agent;
+    requests.push({ path: options.path, reused: !!agent.options.keepAlive });
+    const request = new PassThrough();
+    setImmediate(() => request.emit('error', new Error('refused')));
+    return Object.assign(request, { abort: () => undefined });
+  });
+
+  // An expired token, so that it is refreshed, and then logs in again
+  (authenticator as unknown as { token: Token }).token = {
+    access_token: 'old',
+    refresh_token: 'old',
+    exp: 0,
+  } as Token;
+  await assert.rejects(authenticator.getToken());
+  mock.method(authenticator, 'getToken', async () => ({ access_token: 'new' }));
+  await assert.rejects(locations());
+  await assert.rejects(home('loc-1'));
+
+  assert.deepEqual(requests, [
+    { path: '/homely/oauth/refresh-token', reused: false },
+    { path: '/homely/oauth/token', reused: false },
+    { path: '/homely/locations', reused: false },
+    { path: '/homely/home/loc-1', reused: false },
+  ]);
+});

@@ -2,7 +2,7 @@ import fetch from 'node-fetch';
 import { Token } from '../models/token';
 import { errorSummary, logger } from '../utils/logger';
 import { monotonicNow } from '../utils/clock';
-import { HTTP_TIMEOUT_MS, readJson } from './http';
+import { agent, HTTP_TIMEOUT_MS, readJson } from './http';
 import config from 'config';
 
 const LOGIN_REJECTED = new Set([400, 401, 403]);
@@ -36,6 +36,7 @@ class Authentication {
     const res = await fetch(`${uri}/oauth/token`, {
       method: 'POST',
       timeout: HTTP_TIMEOUT_MS,
+      agent,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         username: process.env.HOMELY_USER,
@@ -72,6 +73,7 @@ class Authentication {
     const res = await fetch(`${uri}/oauth/refresh-token`, {
       method: 'POST',
       timeout: HTTP_TIMEOUT_MS,
+      agent,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         grant_type: 'refresh_token',

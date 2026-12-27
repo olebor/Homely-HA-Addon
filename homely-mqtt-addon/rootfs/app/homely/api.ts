@@ -3,7 +3,7 @@ import { Home, HomelyLocation } from '../models/home';
 import io from 'socket.io-client';
 import { authenticator } from './auth';
 import { handleEvent } from './handle-event';
-import { HTTP_TIMEOUT_MS, readJson } from './http';
+import { agent, HTTP_TIMEOUT_MS, readJson } from './http';
 import { reportApiChange, safeName } from '../utils/api-changes';
 import { monotonicNow } from '../utils/clock';
 import { errorSummary, logger } from '../utils/logger';
@@ -24,6 +24,7 @@ async function get<T>(path: string, label: string): Promise<T> {
     const res = await fetch(`${uri}${path}`, {
       headers: { Authorization: `Bearer ${token.access_token}` },
       timeout: HTTP_TIMEOUT_MS,
+      agent,
     });
     if ([401, 403].includes(res.status) && attempt === 1) {
       authenticator.invalidate(token);
