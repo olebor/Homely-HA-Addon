@@ -12,7 +12,7 @@ If you are on a 32-bit system:
 
 - The version you have keeps running. Home Assistant may offer this update, but it can't be installed. Trying to install it does no harm.
 - Don't uninstall the add-on: it can't be installed again. Keep a backup that includes it.
-- To get updates again, move Home Assistant to a 64-bit system. Install the add-on from the store there and enter its options again: the copy in a backup from a 32-bit system doesn't start.
+- To get updates again, move Home Assistant to a 64-bit system. If the add-on is listed as installed there after you restore a backup, install this update. Otherwise install it from the store and enter its options again.
 
 ### Packaging
 
