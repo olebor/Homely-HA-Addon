@@ -1,13 +1,17 @@
-import { connect, IClientOptions, MqttClient } from 'mqtt';
+import {
+  connect,
+  DoneCallback,
+  IClientOptions,
+  IClientPublishOptions,
+  MqttClient,
+} from 'mqtt';
 import { monotonicNow } from './clock';
 import { errorSummary, logger } from './logger';
 import dotenv from 'dotenv';
 import config from 'config';
 import { Config } from '../models/config';
-import { DoneCallback } from 'mqtt/src/lib/shared';
-import { IClientPublishOptions } from 'mqtt/src/lib/client';
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 const mqttConfig = config.get<Config['mqtt']>('mqtt');
 
@@ -41,6 +45,9 @@ const mqttOptions: IClientOptions = {
   username: process.env.MQTT_USER ?? mqttConfig.user,
   password: process.env.MQTT_PASSWORD,
   log: (args) => logger.debug(args),
+  // The broker can refuse a login for a while, for example when it starts
+  // before Home Assistant does. The client would stop trying after that.
+  reconnectOnConnackError: true,
   will: {
     topic: BRIDGE_STATUS.topic,
     payload: Buffer.from(BRIDGE_STATUS.payload_not_available),

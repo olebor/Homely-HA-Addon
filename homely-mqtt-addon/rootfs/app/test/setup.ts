@@ -15,7 +15,5 @@ delete process.env.NODE_ENV;
 process.env.HOMELY_USER = 'made-up-user';
 process.env.HOMELY_PASSWORD = 'made-up-password';
 
-// Trust the fake Homely, and nothing else. Not in the types for Node 20.
-(
-  tls as unknown as { setDefaultCACertificates(certs: string[]): void }
-).setDefaultCACertificates([TLS_CERT]);
+// Trust the fake Homely, and nothing else
+tls.setDefaultCACertificates([TLS_CERT]);
