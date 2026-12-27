@@ -104,6 +104,9 @@ async function connectOnce(
       reconnection: false,
       transports: ['websocket'],
       autoConnect: true,
+      // Use `ws`, not the WebSocket built into newer Node, which can leave a
+      // connection open forever when Homely stops answering
+      forceNode: true,
       timeout: CONNECT_TIMEOUT_MS,
       transportOptions: {
         polling: {
@@ -112,7 +115,7 @@ async function connectOnce(
           },
         },
       },
-    }
+    } as SocketIOClient.ConnectOpts
   );
   guardMessages(socket);
 
