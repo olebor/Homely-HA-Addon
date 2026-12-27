@@ -28,7 +28,8 @@ check() {
   grep -qxF "## $new" "$changelog" || fail "$changelog has no '## $new' heading"
 
   # Markdown and tests don't end up in the image
-  shipped=$(git diff --name-only "$base" HEAD -- "$addon" ':(exclude)*.md' ":(exclude)$addon/rootfs/app/test")
+  shipped=$(git diff --name-only "$base" HEAD -- "$addon" ':(exclude)*.md' \
+    ":(exclude)$addon/rootfs/app/test" ":(exclude)$addon/rootfs/app/vitest.config.mts")
   if [[ -z $shipped ]]; then
     echo "No change reaches users"
     return

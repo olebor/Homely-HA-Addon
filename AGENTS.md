@@ -104,7 +104,7 @@ For REST and the websocket, use the fake Homely in `test/fake-homely.ts`, a real
 Home Assistant builds the add-on from `main`, so whatever is on `main` reaches new installs and rebuilds at once. Existing users are only offered an update when `version` changes. Every merge to `main` that changes what goes into the image is therefore a release:
 
 - Work on a branch and merge through a pull request. `main` requires one, with CI passing.
-- A pull request that changes `homely-mqtt-addon/` (other than Markdown and `test/`) must raise `version` in `homely-mqtt-addon/config.yaml` and add a `## <version>` heading to `CHANGELOG.md`. The `release-check` job enforces both. To ship several changes together, collect them on a branch and open one pull request.
+- A pull request that changes `homely-mqtt-addon/` (other than Markdown, `test/` and `vitest.config.mts`) must raise `version` in `homely-mqtt-addon/config.yaml` and add a `## <version>` heading to `CHANGELOG.md`. The `release-check` job enforces both. To ship several changes together, collect them on a branch and open one pull request.
 - Describe the changes for users in `CHANGELOG.md`, including any automations they need to update. The version in `package.json` isn't used.
 - When the merge lands, `.github/workflows/release.yml` tags `v<version>` and creates a GitHub Release from that changelog section.
 
