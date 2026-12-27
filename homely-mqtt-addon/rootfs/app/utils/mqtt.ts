@@ -19,6 +19,31 @@ const mqttConfig = config.get<Config['mqtt']>('mqtt');
 export const brokerUrl = (host: string | undefined, port?: string) =>
   !host || host.includes('://') ? host : `mqtt://${host}:${port || '1883'}`;
 
+/**
+ * Take the login out of a url. The client would split it at the first colon,
+ * also a `%3A`, but a user name can contain one, such as `vhost:user`. So split
+ * at the last one, and prefer one that isn't encoded.
+ * Throws an error if the encoding isn't valid.
+ */
+export const splitLogin = (fullUrl: string) => {
+  // As the client does, for example when one was pasted along
+  const url = fullUrl.replace(/[\t\r\n]/g, '');
+  // The same part of the url as the client uses: a slash or ? ends it
+  const [, scheme, login] = url.match(/^([^:/?#]+:\/\/)([^/\\?#]+)@/) ?? [];
+  if (!login) return { url };
+  const lastColon = /^(.+):(.+)$/;
+  const decoded = decodeURIComponent(login);
+  const [, username, password] =
+    login.match(lastColon)?.map(decodeURIComponent) ??
+    decoded.match(lastColon) ??
+    [];
+  return {
+    url: scheme + url.slice(scheme.length + login.length + 1),
+    // Without a password, the one from the options is used
+    login: password ? { username, password } : { username: decoded },
+  };
+};
+
 const url = brokerUrl(
   process.env.MQTT_HOST || mqttConfig.host,
   process.env.MQTT_PORT
@@ -57,10 +82,15 @@ const mqttOptions: IClientOptions = {
 };
 
 let mqttClient: MqttClient;
+let hideErrors = false;
 
 if (enabled) {
   try {
-    mqttClient = connect(url!, mqttOptions);
+    const broker = splitLogin(url!);
+    // With a / ? or # in the login, a part of it is taken for the host name,
+    // and errors mention that
+    hideErrors = broker.url.includes('@');
+    mqttClient = connect(broker.url, { ...mqttOptions, ...broker.login });
   } catch {
     // The error can contain the url, and that can have a password in it
     logger.fatal('MQTT_HOST or MQTT_PORT is not valid');
@@ -131,7 +161,17 @@ const problem = (message: string) => {
   announceConnection = true;
   logger.warn(`[MQTT] ${message}`);
 };
-mqttClient.on('error', (err) => problem(errorSummary(err)));
+mqttClient.on('error', (err) => {
+  const { code } = err as { code?: unknown };
+  // A number means that the broker answered, and that never mentions the host
+  if (!hideErrors || typeof code === 'number') {
+    return problem(errorSummary(err));
+  }
+  const reason = typeof code === 'string' ? `: ${code}` : '';
+  problem(
+    `Could not connect${reason}. If MQTT_HOST has a login, put it in MQTT_USER and MQTT_PASSWORD instead`
+  );
+});
 mqttClient.on('close', () => {
   ready = false;
   // Forget unconfirmed messages. They would be sent again after reconnecting,
