@@ -20,7 +20,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "config": "^3.3.9",
+    "config": "^3.3.12",
     "dotenv": "^16.3.1",
     "js-yaml": "^4.1.0",
     "mqtt": "^5.0.1",

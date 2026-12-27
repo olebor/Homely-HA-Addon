@@ -20,7 +20,7 @@ Left over from the upstream project and not used by the add-on: in the app, `Doc
 
 ## Commands
 
-Use **Node 18**, which the add-on image ships. The tests crash on Node 26, because the installed `config` package uses a removed Node API.
+Use **Node 18**, which the add-on image ships. The build and tests also work on Node 24 and 26.
 
 ```sh
 cd homely-mqtt-addon/rootfs/app
