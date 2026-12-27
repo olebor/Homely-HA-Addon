@@ -6,7 +6,8 @@ This repo is public, and people rely on the add-on for a home alarm. Showing an 
 
 ## Layout
 
-- `homely-mqtt-addon/`: the add-on. `config.yaml` (options and version), `Dockerfile`, `run.sh` (turns options into environment variables), `CHANGELOG.md`.
+- `homely-mqtt-addon/`: the add-on. `config.yaml` (options and version), `translations/en.yaml` (names and descriptions of the options), `Dockerfile`, `run.sh` (turns options into environment variables), `CHANGELOG.md`, `DOCS.md` (the user documentation, shown on the add-on's Documentation tab).
+- `README.md`: the landing page on GitHub. Keep details in `DOCS.md` and link to it.
 - `homely-mqtt-addon/rootfs/app/`: the TypeScript app, called "the app" below. Run all npm commands here.
   - `index.ts`: startup, polling schedule, reconnects and shutdown
   - `refresh.ts`: handles one poll, from response to published states
@@ -56,7 +57,7 @@ NODE_CONFIG='{"mqtt":{"enabled":false}}' npm start
 
 **Secrets.** Never put real passwords, tokens, ids or API responses anywhere in this repo, including git-ignored files such as `.env`, tests and docs. Use made-up data, as in `exampleHome()`.
 
-**Configuration.** Updates must work with the options users have already saved. Don't rename or remove an option in `config.yaml`, change its meaning, type or default, or add a required one without a working default. Defaults in `config/local.yml` also ship to everyone. If there is a good reason to break this, ask the maintainer first, and explain in `CHANGELOG.md` what users must do.
+**Configuration.** Updates must work with the options users have already saved. Don't rename or remove an option in `config.yaml`, change its meaning, type or default, or add a required one without a working default. Defaults in `config/local.yml` also ship to everyone. If there is a good reason to break this, ask the maintainer first, and explain in `CHANGELOG.md` what users must do. When an option is added or its behaviour changes, update `translations/en.yaml` and the option table in `DOCS.md`.
 
 **Entity identity.** Don't change topics, unique ids or sensor `name` / `deviceSuffix` values. Users would lose history and automations. Some look like mistakes but are deliberate, such as alarm panel states being under `homeassistant/`.
 
@@ -82,6 +83,7 @@ NODE_CONFIG='{"mqtt":{"enabled":false}}' npm start
 1. Add a file in the matching `sensors/` folder, using a neighbour as the template, and list it in that folder's `index.ts`. A new folder also goes in `sensors/index.ts`.
 2. Remove the state from `KNOWN_UNMAPPED` in `utils/api-changes.ts` if it is there.
 3. Add it to `exampleHome()` in `test/helpers.ts`, and to the expected entities in `test/bridge.test.ts`.
+4. Add it to the entity table in `DOCS.md`.
 
 `publish()` turns booleans into `ON` / `OFF`. Check what `ON` means for the device class: locks are inverted in `discoveryPayload`.
 

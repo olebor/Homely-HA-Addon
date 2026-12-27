@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.1
+
+Entities, topics, ids and options are unchanged.
+
+- The add-on's **Documentation** tab in Home Assistant now has the full documentation: configuration, entities, alarm states and troubleshooting.
+- The options on the **Configuration** tab have readable names and a short description.
+- A clearer description in the add-on store.
+
 ## 2.0.0
 
 Entities, topics, ids and options are unchanged, and the add-on works as before.

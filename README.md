@@ -1,120 +1,65 @@
-# Homely to MQTT Add-on for Home Assistant 🏠 📡
+# Homely MQTT Bridge for Home Assistant
 
-This Home Assistant add-on allows you to integrate your Homely devices with Home Assistant through MQTT, without needing to modify your Home Assistant OS installation or create separate Docker containers.
+[![Release][release-badge]][releases]
+[![CI][ci-badge]][ci]
+![Supports aarch64][aarch64-badge]
+![Supports amd64][amd64-badge]
+[![License][license-badge]](LICENSE)
+
+A Home Assistant add-on that brings your [Homely](https://www.homely.no) alarm and sensors into Home Assistant. It reads their states from the Homely cloud and publishes them to MQTT, where Home Assistant discovers them on its own.
+
+> [!NOTE]
+> This is a community project. It isn't made or supported by Homely or by Home Assistant.
+
+[![Add the repository to your Home Assistant][add-repo-badge]][add-repo]
 
 ## Features
 
-- Automatic discovery and creation of Homely devices in Home Assistant
-- Real-time state updates through WebSocket connection
-- Warns in the log when Homely sends something the add-on doesn't know
-- Easy configuration through the Home Assistant UI
-- Supports various Homely devices including:
-  - Sensors
-  - Alarms (status only)
-  - Motion detectors
-  - Smart locks, e.g. Yale Doorman (status only)
-  - Other Zigbee devices supported by the Homely API
+- **Alarm panel** that follows your Homely alarm: disarmed, armed (away, night or partly), arming, pending and triggered
+- **Sensors** for doors and windows, motion, smoke, flood, tamper and temperature
+- **Locks** such as Yale Doorman, with locked/unlocked and the last lock event
+- **Energy** from the HAN plug: consumption, production and demand (not tested yet)
+- **Diagnostics**: low or defect battery, battery voltage and signal strength
+- **Live updates** over Homely's websocket, with a full poll every 5 minutes as a fallback
+- **Doesn't keep showing an old alarm state**: the panel turns unavailable when the add-on can't confirm the state, within about 15 minutes
+- **Careful logging**: no passwords or tokens, and lines marked `[API change]`, safe to share, when Homely sends something new
 
-## Prerequisites
-
-- Home Assistant OS installed, on a 64-bit system (`amd64` or `aarch64`)
-- MQTT Add-on installed and configured in Home Assistant
-- Valid Homely account credentials
-- Homely Hub connected and operational
+The add-on can only read: it can't arm or disarm the alarm, or control devices. See the [documentation](homely-mqtt-addon/DOCS.md) for the details.
 
 ## Installation
 
-1. Add this repository to your Home Assistant Add-on Store:
+1. Click the button above. Or open the add-on store in Home Assistant (called the app store since Home Assistant 2026.2), choose **⋮ → Repositories** and add `https://github.com/olebor/Homely-HA-Addon`.
+2. Install **Homely MQTT Bridge**.
+3. On the **Configuration** tab, enter your Homely login and your MQTT broker.
+4. Start the add-on. Your devices show up under **Settings → Devices & services → MQTT**.
 
-   ```
-    https://github.com/olebor/Homely-HA-Addon
-   ```
+You need a 64-bit system (`amd64` or `aarch64`), an MQTT broker such as the Mosquitto add-on, and the MQTT integration in Home Assistant.
 
-2. Install the "Homely MQTT Bridge" add-on from the Add-on Store
+## Documentation
 
-3. Configure the add-on (see Configuration section below)
+See the [documentation](homely-mqtt-addon/DOCS.md) for configuration, entities, alarm states and troubleshooting. You can also find it on the add-on's **Documentation** tab in Home Assistant.
 
-4. Start the add-on
+What changed in each version is in the [changelog](homely-mqtt-addon/CHANGELOG.md).
 
-## Configuration
+## Support
 
-Configure the add-on through the Home Assistant UI by setting the following options:
-
-```yaml
-HOMELY_USER: "your.email@example.com"
-HOMELY_PASSWORD: "your-homely-password"
-MQTT_HOST: "core-mosquitto" # The Mosquitto add-on, a host name, or a url such as mqtts://host:8883. Keep the user and password out of it
-MQTT_PORT: 1883 # Not used if MQTT_HOST is a url
-MQTT_USER: "mqtt-user"
-MQTT_PASSWORD: "mqtt-password"
-```
-
-## Supported Devices
-
-This add-on supports all devices that are accessible through the Homely API. However, please note the following limitations:
-
-- The integration is read-only (you cannot control devices through Home Assistant)
-- Some devices may not be available through the API, including:
-  - Alarm Panel
-  - Other vendor-specific devices
-
-## Device Discovery
-
-Devices are automatically discovered and created in Home Assistant using MQTT discovery. Each device will appear with appropriate entities based on its capabilities.
-
-## Troubleshooting
-
-### Common Issues
-
-1. Add-on won't start:
-
-   - Verify your Homely credentials
-   - Check MQTT connection details
-   - Review the add-on logs
-
-2. Devices not appearing:
-   - Ensure devices are properly paired with your Homely Hub
-   - Check MQTT topics in Home Assistant
-   - Verify MQTT discovery is enabled in Home Assistant
-
-### Logs
-
-To view detailed logs:
-
-1. Go to the add-on page in Home Assistant
-2. Click on the "Log" tab
-3. Look for any error messages or warnings
-
-### The alarm panel is unavailable
-
-The alarm panel is shown as unavailable when the add-on can't tell the current alarm state, so that an old "disarmed" never looks current. This happens when:
-
-- the add-on is stopped or has just started
-- the add-on has lost its connection to the MQTT broker
-- three polls of Homely in a row have failed (about 15 minutes)
-- Homely sends an alarm state the add-on doesn't know
-
-### Messages marked `[API change]`
-
-These mean that Homely sent something the add-on doesn't know, such as a new alarm state or a new kind of sensor. Each one is logged about once a day, and again after a restart. They contain the names of API fields and states, types, and the name of an unknown alarm state, but no other values, user names, ids or codes, so you can paste them into a [GitHub issue](https://github.com/olebor/Homely-HA-Addon/issues). Other log lines have not been cleaned in the same way.
-
-## Contributing
-
-This project is open source! Feel free to contribute by:
-
-- Reporting bugs
-- Suggesting features
-- Submitting pull requests
+Found a bug, or does Homely send something the add-on doesn't know? [Open an issue][issues]. Lines marked `[API change]` in the log are safe to paste. Check other lines for private details first.
 
 ## Credits
 
-- This is a fork from [haugeSander/Homely-HA-Addon](https://github.com/haugeSander/Homely-HA-Addon)
-- This add-on is based on the [homely-mqtt](https://github.com/yusijs/homely-mqtt/tree/main) project, adapted to work as a Home Assistant add-on.
+Forked from [haugeSander/Homely-HA-Addon](https://github.com/haugeSander/Homely-HA-Addon), and based on [yusijs/homely-mqtt](https://github.com/yusijs/homely-mqtt).
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+[MIT](LICENSE)
 
-## Disclaimer
-
-This is a community project and is not affiliated with Homely or Home Assistant. Use at your own risk.
+[release-badge]: https://img.shields.io/github/v/release/olebor/Homely-HA-Addon
+[releases]: https://github.com/olebor/Homely-HA-Addon/releases
+[ci-badge]: https://github.com/olebor/Homely-HA-Addon/actions/workflows/ci.yml/badge.svg?branch=main
+[ci]: https://github.com/olebor/Homely-HA-Addon/actions/workflows/ci.yml
+[aarch64-badge]: https://img.shields.io/badge/aarch64-yes-green
+[amd64-badge]: https://img.shields.io/badge/amd64-yes-green
+[license-badge]: https://img.shields.io/github/license/olebor/Homely-HA-Addon
+[add-repo-badge]: https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg
+[add-repo]: https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Folebor%2FHomely-HA-Addon
+[issues]: https://github.com/olebor/Homely-HA-Addon/issues
