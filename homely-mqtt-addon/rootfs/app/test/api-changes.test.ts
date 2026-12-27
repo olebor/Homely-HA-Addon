@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
-import { afterEach, beforeEach, mock, test } from 'node:test';
+import { afterEach, beforeEach, test, vi } from 'vitest';
 import {
   checkHome,
   checkLocations,
@@ -18,7 +18,7 @@ beforeEach(() => {
   resetApiChanges();
   log = recordLog();
 });
-afterEach(() => mock.restoreAll());
+afterEach(() => vi.restoreAllMocks());
 
 /** The findings after changing something in a normal response. */
 const findings = (change: (home: any) => void) => {
@@ -125,16 +125,18 @@ test('reports unexpected locations', () => {
 
 test('notices when the system time is set', () => {
   let tick = () => {};
-  mock.method(globalThis, 'setInterval', (callback: () => void) => {
+  vi.spyOn(globalThis, 'setInterval').mockImplementation(((
+    callback: () => void
+  ) => {
     tick = callback;
     return { unref() {} };
-  });
+  }) as unknown as typeof setInterval);
   let calls = 0;
   onSystemTimeSet(() => calls++);
   tick();
   assert.equal(calls, 0);
   const real = Date.now;
-  mock.method(Date, 'now', () => real() - 3600_000);
+  vi.spyOn(Date, 'now').mockImplementation(() => real() - 3600_000);
   tick();
   tick();
   assert.equal(calls, 1);
@@ -142,7 +144,7 @@ test('notices when the system time is set', () => {
 
 test('runs once for a burst of scheduled calls', () => {
   let now = 0;
-  mock.method(performance, 'now', () => now);
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
   let calls = 0;
   const run = firstOfBurst(() => calls++);
   for (; now < 5000; now += 10) run();
@@ -167,7 +169,7 @@ test('survives anything', () => {
 
 test('repeats a finding after a day', () => {
   let now = 1;
-  mock.method(performance, 'now', () => now);
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
   checkState('a', 'b', 1);
   now += 23 * 3600_000;
   checkState('a', 'b', 1);

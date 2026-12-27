@@ -23,7 +23,7 @@ CI (`.github/workflows/ci.yml`) runs the build and tests on Node 24 and 26, and 
 
 ## Commands
 
-Use **Node 24**, which the add-on image ships. The build and tests also work on Node 26.
+Use **Node 24**, which the add-on image ships. The build and tests also work on Node 26. The tests need at least 24.5.
 
 `npm ci` downloads a ready-made `sqlite3` that needs glibc 2.38 (Debian 13, Ubuntu 24.04) or musl. On older systems, such as the `node:24` image, `require('sqlite3')` fails with "GLIBC_2.38 not found". Build it there with `npm_config_build_from_source=true npm ci`. Use npm 11: npm 12 blocks the install script of `sqlite3`.
 
@@ -31,8 +31,8 @@ Use **Node 24**, which the add-on image ships. The build and tests also work on 
 cd homely-mqtt-addon/rootfs/app
 npm ci
 npm run build                 # also the type check, but not for test/
-npm test                      # needs no broker, account or database file
-node -r ts-node/register -r ./test/setup.ts --test test/alarm.test.ts   # one file
+npm test                      # type check and Vitest; needs no broker, account or database file
+npx vitest run test/alarm.test.ts   # one file, without the type check
 npx eslint --ext .ts .
 npx prettier --check '**/*.ts'
 ```
@@ -89,11 +89,15 @@ NODE_CONFIG='{"mqtt":{"enabled":false}}' npm start
 
 ## Tests
 
-Tests use Node's built-in runner, with in-memory SQLite and a mock MQTT client. Use `recordMqtt()`, `recordLog()` and `exampleHome()` from `test/helpers.ts`, and check what is published or logged rather than internals. Every bug fix gets a regression test.
+Tests use Vitest with `node:assert/strict`, in-memory SQLite and a mock MQTT client. Each file runs in its own process, after `test/setup.ts`. Use `recordMqtt()`, `recordLog()` and `exampleHome()` from `test/helpers.ts`, and check what is published or logged rather than internals. Every bug fix gets a regression test.
+
+For REST and the websocket, use the fake Homely in `test/fake-homely.ts`, a real server on the local machine, instead of mocking the libraries. The app's requests go to it in every test. The key in `test/tls/` was made for it. It needs `ws` itself, but only `http.test.ts` and `websocket.test.ts` depend on the app using `node-fetch` and `ws`.
 
 ## Dependencies
 
 `.npmrc` blocks package versions younger than 14 days, but only npm 11.10 or newer enforces it. Commit `package-lock.json`.
+
+`overrides` in `package.json` lets Vitest accept the older `@types/node`. That package also ends up in the image, through `sequelize`, so raising it changes what users install. Remove the override when it is raised to 24.
 
 ## Releases
 

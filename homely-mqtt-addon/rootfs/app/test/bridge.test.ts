@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { afterEach, before, beforeEach, mock, test } from 'node:test';
+import { afterEach, beforeAll, beforeEach, test, vi } from 'vitest';
 import { init } from '../db/init';
 import { handleEvent } from '../homely/handle-event';
 import { updateAndCreateEntities } from '../refresh';
@@ -10,16 +10,24 @@ import { exampleHome, recordLog, recordMqtt } from './helpers';
 
 let mqtt: ReturnType<typeof recordMqtt>;
 let log: ReturnType<typeof recordLog>;
-before(() => init());
+// Publishing the discovery messages takes some seconds in a few tests
+vi.setConfig({ testTimeout: 30_000 });
 beforeEach(() => {
   resetApiChanges();
   mqtt = recordMqtt();
   log = recordLog();
 });
-afterEach(() => mock.restoreAll());
+afterEach(() => vi.restoreAllMocks());
 
 const poll = (home: any) =>
   updateAndCreateEntities(home, monotonicNow() + 1, 'loc-1');
+// The tests below change this location, in any order
+beforeAll(async () => {
+  recordMqtt();
+  await init();
+  await poll(exampleHome());
+  vi.restoreAllMocks();
+});
 const change = (
   device: string,
   feature: string,
@@ -38,6 +46,7 @@ const change = (
   );
 
 test('announces entities with unchanged topics and ids', async () => {
+  await init(); // empties the database, so that everything is new
   await poll(exampleHome());
   const configs = mqtt.published
     .filter((p) => p.topic.endsWith('/config'))

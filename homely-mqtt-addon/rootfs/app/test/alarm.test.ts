@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, mock, test } from 'node:test';
+import { afterEach, beforeEach, test, vi } from 'vitest';
 import {
   addAlarmPanel,
   alarmPanelsOffline,
@@ -26,7 +26,7 @@ beforeEach(() => {
   mqtt = recordMqtt();
   log = recordLog();
 });
-afterEach(() => mock.restoreAll());
+afterEach(() => vi.restoreAllMocks());
 
 const shown = () => [mqtt.last('panel/state'), mqtt.last('panel/online')];
 
@@ -115,7 +115,7 @@ test('a poll does not overwrite a newer websocket state', () => {
 
 test('setting the system time back does not hide new states', () => {
   alarmStateFromSocket('loc', 'loc', 'ARMED_AWAY');
-  mock.method(Date, 'now', () => 0);
+  vi.spyOn(Date, 'now').mockImplementation(() => 0);
   poll('DISARMED');
   assert.deepEqual(shown(), ['disarmed', 'online']);
 });
