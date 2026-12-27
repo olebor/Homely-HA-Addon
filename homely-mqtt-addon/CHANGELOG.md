@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1
+
+### Fixed
+
+- The alarm panel shows **arming** while the alarm is being armed. It was **unavailable** until the alarm was armed, because Homely calls these states something else than the add-on expected. This is confirmed for "partly armed"; the names for the other modes come from other Homely integrations.
+
 ## 1.3.0
 
 Entities, topics, ids and options are unchanged.
