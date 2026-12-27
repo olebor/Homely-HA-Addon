@@ -1,0 +1,96 @@
+# AGENTS.md
+
+A Home Assistant add-on that reads alarm and sensor states from the Homely cloud and publishes them to MQTT, using Home Assistant's MQTT discovery. It is **read-only**: Homely's API can't arm the alarm or control devices.
+
+This repo is public, and people rely on the add-on for a home alarm. Showing an outdated "disarmed" is worse than showing "unavailable".
+
+## Layout
+
+- `homely-mqtt-addon/`: the add-on. `config.yaml` (options and version), `Dockerfile`, `run.sh` (turns options into environment variables), `CHANGELOG.md`.
+- `homely-mqtt-addon/rootfs/app/`: the TypeScript app, called "the app" below. Run all npm commands here.
+  - `index.ts`: startup, polling schedule, reconnects and shutdown
+  - `refresh.ts`: handles one poll, from response to published states
+  - `homely/`: login, REST and websocket
+  - `entities/`: discovery payloads, state publishing, alarm panel
+  - `sensors/`: one file per supported state, listed in `sensors/index.ts`
+  - `utils/api-changes.ts`: warns when Homely sends something unknown
+  - `documentation/api-docs.md`: Homely's API docs from 2023, possibly outdated
+
+Left over from the upstream project and not used by the add-on: in the app, `Dockerfile`, `package-install.sh`, `workflows/` and the `*:docker` npm scripts; and `homely-mqtt-addon/build.sh`. There is no CI, so run the checks yourself.
+
+## Commands
+
+Use **Node 18**, which the add-on image ships. The tests crash on Node 26, because the installed `config` package uses a removed Node API.
+
+```sh
+cd homely-mqtt-addon/rootfs/app
+npm ci
+npm run build                 # also the type check, but not for test/
+npm test                      # needs no broker, account or database file
+node -r ts-node/register -r ./test/setup.ts --test test/alarm.test.ts   # one file
+npx eslint --ext .ts .
+npx prettier --check '**/*.ts'
+```
+
+ESLint already reports 11 errors and Prettier one file (`global.d.ts`). Don't add to them.
+
+Running the app itself logs in to a real Homely account, so only do it when the maintainer asks. The tests cover most changes without it. The maintainer sets `HOMELY_USER` and `HOMELY_PASSWORD` as environment variables in their own shell. To log MQTT messages instead of sending them (the output contains private data):
+
+```sh
+NODE_CONFIG='{"mqtt":{"enabled":false}}' npm start
+```
+
+## How data flows
+
+1. Every 5 minutes, and each time the websocket or broker connects, the app polls each location. The poll creates entities and publishes all states.
+2. Between polls, websocket events update single states.
+3. SQLite is only a cache of entities, and is reset on every start (`database.reset` in `config/local.yml`). Keep it that way: the reset is what announces entities again after an update.
+
+`config/local.yml` is the configuration that ships in the image, not a personal override.
+
+## Rules that are easy to break
+
+**Secrets.** Never put real passwords, tokens, ids or API responses anywhere in this repo, including git-ignored files such as `.env`, tests and docs. Use made-up data, as in `exampleHome()`.
+
+**Configuration.** Updates must work with the options users have already saved. Don't rename or remove an option in `config.yaml`, change its meaning, type or default, or add a required one without a working default. Defaults in `config/local.yml` also ship to everyone. If there is a good reason to break this, ask the maintainer first, and explain in `CHANGELOG.md` what users must do.
+
+**Entity identity.** Don't change topics, unique ids or sensor `name` / `deviceSuffix` values. Users would lose history and automations. Some look like mistakes but are deliberate, such as alarm panel states being under `homeassistant/`.
+
+**Alarm state.**
+- An unknown state makes the panel unavailable. Never guess, and never keep the old state.
+- The panel is also unavailable until the first successful poll, after three failed polls in a row, and when the bridge stops.
+- Handle the alarm state before devices, so a broken device can't block it.
+
+**Order and outages.**
+- A poll must not overwrite a newer websocket state: see `markLive` and `isOutdated`.
+- Publish states with `publish()`. It drops messages while the broker is away, so old states aren't sent later.
+- Measure durations with `monotonicNow()`, not `Date.now()`. The system clock can jump.
+
+**Homely's data is untrusted.** Fields can be missing or change type at any time, whatever the types in `models/` say. One bad device or event must not stop the others or the process.
+
+**Privacy.** Users paste logs into public issues.
+- Log errors through `errorSummary()`. Raw errors can contain tokens.
+- Put names from the API through `safeName()`, and report surprises with `reportApiChange()`, without values.
+- Don't log user names, ids, lock event text or whole messages at `info` or above.
+
+## Adding a sensor
+
+1. Add a file in the matching `sensors/` folder, using a neighbour as the template, and list it in that folder's `index.ts`. A new folder also goes in `sensors/index.ts`.
+2. Remove the state from `KNOWN_UNMAPPED` in `utils/api-changes.ts` if it is there.
+3. Add it to `exampleHome()` in `test/helpers.ts`, and to the expected entities in `test/bridge.test.ts`.
+
+`publish()` turns booleans into `ON` / `OFF`. Check what `ON` means for the device class: locks are inverted in `discoveryPayload`.
+
+## Tests
+
+Tests use Node's built-in runner, with in-memory SQLite and a mock MQTT client. Use `recordMqtt()`, `recordLog()` and `exampleHome()` from `test/helpers.ts`, and check what is published or logged rather than internals. Every bug fix gets a regression test.
+
+## Dependencies
+
+`.npmrc` blocks package versions younger than 14 days, but only npm 11.10 or newer enforces it. Node 18 comes with an older npm, so use a newer one when changing dependencies, and commit `package-lock.json`.
+
+## Releases
+
+For a release, raise `version` in `homely-mqtt-addon/config.yaml` and describe the changes for users in `CHANGELOG.md`, including any automations they need to update. The version in `package.json` isn't used.
+
+Commits follow the conventional style: `fix:`, `feat:`, `docs:`, `build:`.
