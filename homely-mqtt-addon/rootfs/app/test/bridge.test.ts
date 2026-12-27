@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { afterEach, before, beforeEach, mock, test } from 'node:test';
+import { afterEach, beforeAll, beforeEach, test, vi } from 'vitest';
 import { init } from '../db/init';
 import { handleEvent } from '../homely/handle-event';
 import { addPoller } from '../homely/poller';
@@ -13,16 +13,24 @@ import { exampleHome, mockClock, recordLog, recordMqtt } from './helpers';
 
 let mqtt: ReturnType<typeof recordMqtt>;
 let log: ReturnType<typeof recordLog>;
-before(() => init());
+// Publishing the discovery messages takes some seconds in a few tests
+vi.setConfig({ testTimeout: 30_000 });
 beforeEach(() => {
   resetApiChanges();
   mqtt = recordMqtt();
   log = recordLog();
 });
-afterEach(() => mock.restoreAll());
+afterEach(() => vi.restoreAllMocks());
 
 const poll = (home: any) =>
   updateAndCreateEntities(home, monotonicNow() + 1, 'loc-1');
+// The tests below change this location, in any order
+beforeAll(async () => {
+  recordMqtt();
+  await init();
+  await poll(exampleHome());
+  vi.restoreAllMocks();
+});
 const change = (
   device: string,
   feature: string,
@@ -41,6 +49,7 @@ const change = (
   );
 
 test('announces entities with unchanged topics and ids', async () => {
+  await init(); // empties the database, so that everything is new
   await poll(exampleHome());
   const configs = mqtt.published
     .filter((p) => p.topic.endsWith('/config'))
@@ -402,19 +411,21 @@ test('an event asks for a poll when only a poll can show it', async () => {
   home.devices[0].online = false;
   await poll(home);
   const poller = addPoller('loc-1', async () => undefined);
-  const request = mock.method(poller, 'requestForEvent', () => undefined);
+  const request = vi
+    .spyOn(poller, 'requestForEvent')
+    .mockImplementation(() => undefined);
   await change('motion', 'alarm', 'alarm', true);
   await change('new', 'alarm', 'unknown', true);
   await change('new', 'alarm', 'alarm', null);
-  assert.equal(request.mock.callCount(), 0);
+  assert.equal(request.mock.calls.length, 0);
 
   await change('new', 'alarm', 'alarm', true); // no entity yet
   await change('contact', 'alarm', 'alarm', true); // offline in the last poll
-  assert.equal(request.mock.callCount(), 2);
+  assert.equal(request.mock.calls.length, 2);
 
   await poll(exampleHome());
   await change('contact', 'alarm', 'alarm', false);
-  assert.equal(request.mock.callCount(), 2);
+  assert.equal(request.mock.calls.length, 2);
 });
 
 test('an event of an unknown type asks for a poll, and is no sign of life', async () => {
@@ -422,14 +433,16 @@ test('an event of an unknown type asks for a poll, and is no sign of life', asyn
   alarmSocketConnected('loc-1');
   await poll(exampleHome());
   const poller = addPoller('loc-1', async () => undefined);
-  const request = mock.method(poller, 'requestForEvent', () => undefined);
+  const request = vi
+    .spyOn(poller, 'requestForEvent')
+    .mockImplementation(() => undefined);
   for (let i = 0; i < 5; i++) {
     await handleEvent({ type: 'alarm-state-updated', data: {} }, 'loc-1');
     await clock.advance(30 * 60_000, 60_000);
   }
-  assert.ok(request.mock.callCount() > 0);
+  assert.ok(request.mock.calls.length > 0);
   assert.equal(mqtt.last('homeassistant/gw-loc-1/availability'), 'offline');
-  mock.timers.reset();
+  vi.useRealTimers();
 });
 
 test('device events are a sign of life for the alarm panel', async () => {
@@ -441,5 +454,5 @@ test('device events are a sign of life for the alarm panel', async () => {
     await change('contact', 'alarm', 'alarm', true);
   }
   assert.equal(mqtt.last('homeassistant/gw-loc-1/availability'), 'online');
-  mock.timers.reset();
+  vi.useRealTimers();
 });

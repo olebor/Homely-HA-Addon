@@ -23,7 +23,7 @@ CI (`.github/workflows/ci.yml`) runs the build and tests on Node 24 and 26, and 
 
 ## Commands
 
-Use **Node 24**, which the add-on image ships. The build and tests also work on Node 26.
+Use **Node 24**, which the add-on image ships. The build and tests also work on Node 26. The tests need at least 24.5.
 
 `npm ci` downloads a ready-made `sqlite3` that needs glibc 2.38 (Debian 13, Ubuntu 24.04) or musl. On older systems, such as the `node:24` image, `require('sqlite3')` fails with "GLIBC_2.38 not found". Build it there with `npm_config_build_from_source=true npm ci`. Use npm 11: npm 12 blocks the install script of `sqlite3`.
 
@@ -31,8 +31,8 @@ Use **Node 24**, which the add-on image ships. The build and tests also work on 
 cd homely-mqtt-addon/rootfs/app
 npm ci
 npm run build                 # also the type check, but not for test/
-npm test                      # needs no broker, account or database file
-node -r ts-node/register -r ./test/setup.ts --test test/alarm.test.ts   # one file
+npm test                      # type check and Vitest; needs no broker, account or database file
+npx vitest run test/alarm.test.ts   # one file, without the type check
 npx eslint --ext .ts .
 npx prettier --check '**/*.ts'
 ```
@@ -90,18 +90,24 @@ NODE_CONFIG='{"mqtt":{"enabled":false}}' npm start
 
 ## Tests
 
-Tests use Node's built-in runner, with in-memory SQLite and a mock MQTT client. Use `recordMqtt()`, `recordLog()` and `exampleHome()` from `test/helpers.ts`, and check what is published or logged rather than internals. Every bug fix gets a regression test.
+Tests use Vitest with `node:assert/strict`, in-memory SQLite and a mock MQTT client. Each file runs in its own process, after `test/setup.ts`. Use `recordMqtt()`, `recordLog()` and `exampleHome()` from `test/helpers.ts`, and check what is published or logged rather than internals. Every bug fix gets a regression test.
+
+For REST and the websocket, use the fake Homely in `test/fake-homely.ts`, a real server on the local machine, instead of mocking the libraries. The app's requests go to it in every test. The key in `test/tls/` was made for it. It needs `ws` itself, but only `http.test.ts` and `websocket.test.ts` depend on the app using `node-fetch` and `ws`. `broker.test.ts` runs the real MQTT client against a small fake broker.
 
 ## Dependencies
 
 `.npmrc` blocks package versions younger than 14 days, but only npm 11.10 or newer enforces it. Commit `package-lock.json`.
+
+`@types/node` also ends up in the image, through `sequelize`. Keep it at the Node version the image ships.
+
+No code imports `js-yaml`: `config` loads it to read `config/local.yml`. `config` prefers the `yaml` package if that is installed, so don't add it.
 
 ## Releases
 
 Home Assistant builds the add-on from `main`, so whatever is on `main` reaches new installs and rebuilds at once. Existing users are only offered an update when `version` changes. Every merge to `main` that changes what goes into the image is therefore a release:
 
 - Work on a branch and merge through a pull request. `main` requires one, with CI passing.
-- A pull request that changes `homely-mqtt-addon/` (other than Markdown and `test/`) must raise `version` in `homely-mqtt-addon/config.yaml` and add a `## <version>` heading to `CHANGELOG.md`. The `release-check` job enforces both. To ship several changes together, collect them on a branch and open one pull request.
+- A pull request that changes `homely-mqtt-addon/` (other than Markdown, `test/` and `vitest.config.mts`) must raise `version` in `homely-mqtt-addon/config.yaml` and add a `## <version>` heading to `CHANGELOG.md`. The `release-check` job enforces both. To ship several changes together, collect them on a branch and open one pull request.
 - Describe the changes for users in `CHANGELOG.md`, including any automations they need to update. The version in `package.json` isn't used.
 - When the merge lands, `.github/workflows/release.yml` tags `v<version>` and creates a GitHub Release from that changelog section.
 

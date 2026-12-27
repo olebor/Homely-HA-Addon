@@ -1,0 +1,14 @@
+{
+  // Vitest doesn't check types, so `npm test` does it with this file
+  "extends": "../tsconfig.json",
+  "files": [],
+  "include": ["./**/*.ts", "../vitest.config.mts"],
+  "compilerOptions": {
+    "rootDir": "..",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "target": "es2022",
+    "useDefineForClassFields": false,
+    "noEmit": true
+  }
+}

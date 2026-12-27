@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.2.1
+
+Entities, topics, ids and options are unchanged.
+
+### Changes you may notice
+
+- The packages the add-on runs on are updated, which fixes known vulnerabilities in them.
+- The add-on recovers from more problems with the MQTT broker, and notices a dead connection to it sooner.
+- If you have put a login in the url in `MQTT_HOST`, a password there can now contain a colon, written as `%3A`.
+
+### Only if your user name for MQTT has a colon in it
+
+A login in `MQTT_HOST` written as `vhost:user%3Apassword`, with a plain colon first and `%3A` before the password, no longer works. Put the user name and password in `MQTT_USER` and `MQTT_PASSWORD` instead, or write `vhost%3Auser:password`. Other ways to write the login work as before.
+
 ## 2.2.0
 
 Entities, topics, ids and options are unchanged.

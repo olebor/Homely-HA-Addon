@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, mock, test } from 'node:test';
+import { afterEach, beforeEach, test, vi } from 'vitest';
 import {
   addAlarmLocation,
   addAlarmPanel,
@@ -40,8 +40,8 @@ afterEach(async () => {
   // Let the countdowns end, because they don't survive a reset of the timers
   alarmSocketDisconnected('loc');
   await clock.advance(120 * MINUTE, MINUTE);
-  mock.timers.reset();
-  mock.restoreAll();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 const shown = () => [mqtt.last('panel/state'), mqtt.last('panel/online')];
@@ -131,7 +131,7 @@ test('a poll does not overwrite a newer websocket state', () => {
 
 test('setting the system time back does not hide new states', () => {
   alarmStateFromSocket('loc', 'loc', 'ARMED_AWAY');
-  mock.method(Date, 'now', () => 0);
+  vi.spyOn(Date, 'now').mockImplementation(() => 0);
   poll('DISARMED');
   assert.deepEqual(shown(), ['disarmed', 'online']);
 });
@@ -250,6 +250,21 @@ test('after a broker outage only a live alarm state is shown at once', () => {
   alarmSocketDisconnected('loc');
   restoreAlarmPanels();
   assert.equal(mqtt.last('panel/online'), 'offline');
+});
+
+test('an expired alarm state does not come back when the broker reconnects', async () => {
+  addAlarmPanel('loc', panel);
+  alarmSocketConnected('loc');
+  alarmStateFromSocket('loc', 'loc', 'DISARMED');
+  assert.deepEqual(shown(), ['disarmed', 'online']);
+  await clock.advance(121 * MINUTE, MINUTE);
+  assert.equal(mqtt.last('panel/online'), 'offline');
+  const before = mqtt.published.length;
+  restoreAlarmPanels();
+  assert.deepEqual(
+    mqtt.published.slice(before).filter((p) => p.topic.startsWith('panel/')),
+    [{ topic: 'panel/online', payload: 'offline' }]
+  );
 });
 
 test('the panel is unavailable after the bridge has stopped', () => {

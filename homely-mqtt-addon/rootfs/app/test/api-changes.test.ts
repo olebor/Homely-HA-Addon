@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
-import { afterEach, beforeEach, mock, test } from 'node:test';
+import { afterEach, beforeEach, test, vi } from 'vitest';
 import {
   checkHome,
   checkLocations,
@@ -17,7 +17,7 @@ beforeEach(() => {
   resetApiChanges();
   log = recordLog();
 });
-afterEach(() => mock.restoreAll());
+afterEach(() => vi.restoreAllMocks());
 
 /** The findings after changing something in a normal response. */
 const findings = (change: (home: any) => void) => {
@@ -170,7 +170,7 @@ test('survives anything', () => {
 
 test('repeats a finding after a day', () => {
   let now = 1;
-  mock.method(performance, 'now', () => now);
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
   checkState('a', 'b', 1);
   now += 23 * 3600_000;
   checkState('a', 'b', 1);

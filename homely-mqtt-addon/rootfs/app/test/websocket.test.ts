@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import https from 'node:https';
-import { mock, test } from 'node:test';
+import { test, vi } from 'vitest';
 import { listenToSocket } from '../homely/api';
 import { authenticator } from '../homely/auth';
 import { Token } from '../models/token';
@@ -9,17 +9,20 @@ import { Token } from '../models/token';
 test('connects with ws, not with the WebSocket built into Node', async () => {
   const never = new Promise<never>(() => undefined);
   const token = { access_token: 'made-up' } as Token;
-  const getToken = mock.method(authenticator, 'getToken', () => never);
-  getToken.mock.mockImplementationOnce(async () => token);
+  vi.spyOn(authenticator, 'getToken')
+    .mockImplementation(() => never)
+    .mockImplementationOnce(async () => token);
 
   // Only ws makes its connection with https.get
   const requested = new Promise<string>((resolve) =>
-    mock.method(https, 'get', (options: https.RequestOptions) => {
+    vi.spyOn(https, 'get').mockImplementation(((
+      options: https.RequestOptions
+    ) => {
       resolve(String(options.path));
       const request = new EventEmitter();
       setImmediate(() => request.emit('error', new Error('refused')));
       return Object.assign(request, { abort: () => undefined });
-    })
+    }) as unknown as typeof https.get)
   );
   void listenToSocket(
     'loc-1',

@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks';
-import { mock } from 'node:test';
+import { vi } from 'vitest';
 import { logger } from '../utils/logger';
 import { mqttClient } from '../utils/mqtt';
 
@@ -8,15 +8,16 @@ type Published = { topic: string; payload: string };
 /** Record what is published, and confirm it like a broker would. */
 export function recordMqtt() {
   const published: Published[] = [];
-  mock.method(
-    mqttClient,
-    'publish',
-    (topic: string, payload: string, _opts: unknown, done?: () => void) => {
-      published.push({ topic, payload: String(payload) });
-      done?.();
-      return mqttClient;
-    }
-  );
+  vi.spyOn(mqttClient, 'publish').mockImplementation(((
+    topic: string,
+    payload: string,
+    _opts: unknown,
+    done?: () => void
+  ) => {
+    published.push({ topic, payload: String(payload) });
+    done?.();
+    return mqttClient;
+  }) as typeof mqttClient.publish);
   return {
     published,
     clear: () => published.splice(0),
@@ -29,7 +30,7 @@ export function recordMqtt() {
 export function recordLog() {
   const lines: string[] = [];
   for (const level of ['info', 'warn', 'error', 'fatal'] as const) {
-    mock.method(logger, level, (...args: unknown[]) => {
+    vi.spyOn(logger, level).mockImplementation((...args: unknown[]) => {
       lines.push(
         `${level} ${args
           .map((a) => (typeof a === 'string' ? a : JSON.stringify(a)))
@@ -44,22 +45,31 @@ export function recordLog() {
   };
 }
 
+// The real one, also while a test uses fake timers
+const realSetTimeout = setTimeout;
+
+/** Wait for something that happens on its own, such as a network response. */
+export async function until(condition: () => unknown, what: string) {
+  for (let i = 0; !condition(); i++) {
+    if (i === 1_500) throw new Error(`Timed out waiting for ${what}`);
+    await new Promise((resolve) => realSetTimeout(resolve, 2));
+  }
+}
+
 /** Kept between tests, because a monotonic clock never goes back. */
 let now = 0;
 
 /** Control the timers and `monotonicNow()`. Moves in steps, so async work can run. */
 export function mockClock() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   now = Math.max(now, performance.now());
-  mock.method(performance, 'now', () => now);
-  // The installed types are older than Node, and don't have this signature
-  const options = { apis: ['setTimeout'] };
-  mock.timers.enable(options as unknown as ['setTimeout']);
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
   return {
     async advance(ms: number, stepMs = 1_000) {
       for (let left = ms; left > 0; left -= stepMs) {
         const step = Math.min(left, stepMs);
         now += step;
-        mock.timers.tick(step);
+        vi.advanceTimersByTime(step);
         await new Promise((resolve) => setImmediate(resolve));
       }
     },

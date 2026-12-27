@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, mock, test } from 'node:test';
+import { afterEach, beforeEach, test, vi } from 'vitest';
 import { addPoller, Poller } from '../homely/poller';
 import { monotonicNow } from '../utils/clock';
 import { mockClock, recordLog } from './helpers';
@@ -13,7 +13,7 @@ let fail: boolean;
 let poller: Poller;
 beforeEach(() => {
   recordLog();
-  mock.method(Math, 'random', () => 0.5); // no jitter
+  vi.spyOn(Math, 'random').mockImplementation(() => 0.5); // no jitter
   clock = mockClock();
   const start = monotonicNow();
   polls = [];
@@ -24,8 +24,8 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
-  mock.timers.reset();
-  mock.restoreAll();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 test('polls every hour with the websocket, every 5 minutes without', async () => {
@@ -62,7 +62,7 @@ test('installations that lose Homely together do not poll together', async () =>
     });
   });
   let calls = 0;
-  mock.method(Math, 'random', () => (calls++ % 60) / 60);
+  vi.spyOn(Math, 'random').mockImplementation(() => (calls++ % 60) / 60);
   pollers.forEach((p) => p.socketConnected());
   await clock.advance(70_000);
   pollers.forEach((p) => p.socketDisconnected());

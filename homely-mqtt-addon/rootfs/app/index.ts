@@ -20,7 +20,7 @@ import { monotonicNow } from './utils/clock';
 import { retryWithBackoff, STARTUP_RETRY } from './utils/retry';
 import { updateAndCreateEntities } from './refresh';
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 logger.info('Starting service');
 

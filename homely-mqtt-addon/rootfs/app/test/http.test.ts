@@ -1,20 +1,22 @@
 import assert from 'node:assert/strict';
 import https from 'node:https';
 import { PassThrough } from 'node:stream';
-import { mock, test } from 'node:test';
+import { test, vi } from 'vitest';
 import { home, locations } from '../homely/api';
 import { authenticator } from '../homely/auth';
 import { Token } from '../models/token';
 
 test('uses a new connection for every request', async () => {
   const requests: Array<{ path: unknown; reused: boolean }> = [];
-  mock.method(https, 'request', (options: https.RequestOptions) => {
+  vi.spyOn(https, 'request').mockImplementation(((
+    options: https.RequestOptions
+  ) => {
     const agent = (options.agent || https.globalAgent) as https.Agent;
     requests.push({ path: options.path, reused: !!agent.options.keepAlive });
     const request = new PassThrough();
     setImmediate(() => request.emit('error', new Error('refused')));
     return Object.assign(request, { abort: () => undefined });
-  });
+  }) as unknown as typeof https.request);
 
   // An expired token, so that it is refreshed, and then logs in again
   (authenticator as unknown as { token: Token }).token = {
@@ -24,7 +26,9 @@ test('uses a new connection for every request', async () => {
     refresh_exp: Infinity,
   } as Token;
   await assert.rejects(authenticator.getToken());
-  mock.method(authenticator, 'getToken', async () => ({ access_token: 'new' }));
+  vi.spyOn(authenticator, 'getToken').mockImplementation(
+    async () => ({ access_token: 'new' }) as Token
+  );
   await assert.rejects(locations());
   await assert.rejects(home('loc-1'));
 
@@ -37,14 +41,16 @@ test('uses a new connection for every request', async () => {
 });
 
 test('logs in again when the refresh token has expired too', async () => {
-  mock.restoreAll();
+  vi.restoreAllMocks();
   const paths: unknown[] = [];
-  mock.method(https, 'request', (options: https.RequestOptions) => {
+  vi.spyOn(https, 'request').mockImplementation(((
+    options: https.RequestOptions
+  ) => {
     paths.push(options.path);
     const request = new PassThrough();
     setImmediate(() => request.emit('error', new Error('refused')));
     return Object.assign(request, { abort: () => undefined });
-  });
+  }) as unknown as typeof https.request);
   (authenticator as unknown as { token: Token }).token = {
     refresh_token: 'old',
     exp: 0,
