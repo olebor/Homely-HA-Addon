@@ -224,6 +224,16 @@ test('only a connection that lasted a minute resets the wait', async () => {
   await connection(6);
 });
 
+test('does not wait for the timeout when the connection is rejected', async () => {
+  homely.websocket = 'reject';
+  listen();
+  await asleep();
+  assert.match(log.lines[0], /Could not connect: .*rejected/);
+  homely.websocket = 'accept';
+  await wake();
+  await connection(1);
+});
+
 test('gives up when connecting takes more than 20 seconds', async () => {
   homely.websocket = 'stall';
   let attempts = 0;

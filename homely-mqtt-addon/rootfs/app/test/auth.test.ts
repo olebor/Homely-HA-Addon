@@ -52,7 +52,9 @@ for (const [expires_in, usedFor] of [
     homely.reply(LOGIN, {
       body: homely.token({ expires_in, refresh_token: 'refresh-me' }),
     });
-    homely.reply(REFRESH, { body: homely.token({ access_token: 'renewed' }) });
+    homely.reply(REFRESH, {
+      body: homely.token({ expires_in, access_token: 'renewed' }),
+    });
     await accessToken();
     date += usedFor * 1000 - 1;
     await accessToken();
@@ -67,6 +69,14 @@ for (const [expires_in, usedFor] of [
       grant_type: 'refresh_token',
       refresh_token: 'refresh-me',
     });
+
+    // The same for the token from the refresh
+    date += usedFor * 1000 - 1;
+    await accessToken();
+    assert.equal(homely.requests.length, 2);
+    date += 1;
+    await accessToken();
+    assert.deepEqual(homely.paths(), [LOGIN, REFRESH, REFRESH]);
   });
 }
 

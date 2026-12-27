@@ -68,8 +68,11 @@ class FakeSocket {
 class FakeHomely {
   requests: Request[] = [];
   sockets: FakeSocket[] = [];
-  /** `refuse` answers with an error, `stall` never completes the handshake. */
-  websocket: 'accept' | 'refuse' | 'stall' = 'accept';
+  /**
+   * `refuse` answers the request with an error, `reject` does so in socket.io,
+   * and `stall` never completes the handshake.
+   */
+  websocket: 'accept' | 'refuse' | 'reject' | 'stall' = 'accept';
   /** Called for each attempt to open a websocket, also a refused one. */
   onAttempt: () => void = () => undefined;
 
@@ -179,6 +182,9 @@ class FakeHomely {
         const text = String(data);
         if (old && text === '2') ws.send('3');
         if (!old && text === '40') {
+          if (this.websocket === 'reject') {
+            return ws.send('44{"message":"rejected"}');
+          }
           ws.send(`40{"sid":"${randomUUID()}"}`);
           this.sockets.push(connection);
         }
@@ -192,7 +198,9 @@ class FakeHomely {
           pingTimeout: 5_000,
         })}`
       );
-      if (old) {
+      if (old && this.websocket === 'reject') {
+        ws.send('44"rejected"');
+      } else if (old) {
         ws.send('40');
         this.sockets.push(connection);
       }

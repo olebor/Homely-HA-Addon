@@ -4,13 +4,21 @@ import { home } from '../homely/api';
 import { authenticator } from '../homely/auth';
 import { homely, LOGIN, REFRESH } from './fake-homely';
 
-// Shorter, so that the test doesn't depend on how the timeout is made
+// Shorter, rather than fake timers, which not every way to make a timeout uses.
+// It doesn't reach code in http.ts itself, so keep using it from outside.
 vi.mock('../homely/http', async (original) => ({
   ...(await original<typeof import('../homely/http')>()),
   HTTP_TIMEOUT_MS: 100,
 }));
 
 beforeEach(() => homely.reset());
+
+test('the real timeout is at most a minute', async () => {
+  const { HTTP_TIMEOUT_MS } = await vi.importActual<
+    typeof import('../homely/http')
+  >('../homely/http');
+  assert.ok(HTTP_TIMEOUT_MS > 0 && HTTP_TIMEOUT_MS <= 60_000);
+});
 
 for (const [name, stall] of [
   ['no answer', 'stall'],
