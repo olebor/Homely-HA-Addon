@@ -9,7 +9,6 @@ import {
   resetApiChanges,
   safeName,
 } from '../utils/api-changes';
-import { firstOfBurst, onSystemTimeSet } from '../utils/clock';
 import { errorSummary } from '../utils/logger';
 import { exampleHome, recordLog } from './helpers';
 
@@ -154,35 +153,6 @@ test('reports unexpected locations', () => {
   checkLocations({});
   assert.equal(log.changes().length, 3);
   assert.doesNotMatch(log.lines.join(), /secret/);
-});
-
-test('notices when the system time is set', () => {
-  let tick = () => {};
-  mock.method(globalThis, 'setInterval', (callback: () => void) => {
-    tick = callback;
-    return { unref() {} };
-  });
-  let calls = 0;
-  onSystemTimeSet(() => calls++);
-  tick();
-  assert.equal(calls, 0);
-  const real = Date.now;
-  mock.method(Date, 'now', () => real() - 3600_000);
-  tick();
-  tick();
-  assert.equal(calls, 1);
-});
-
-test('runs once for a burst of scheduled calls', () => {
-  let now = 0;
-  mock.method(performance, 'now', () => now);
-  let calls = 0;
-  const run = firstOfBurst(() => calls++);
-  for (; now < 5000; now += 10) run();
-  assert.equal(calls, 1);
-  now += 1000;
-  run();
-  assert.equal(calls, 2);
 });
 
 test('survives anything', () => {

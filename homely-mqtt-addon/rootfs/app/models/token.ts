@@ -14,4 +14,5 @@ export type TokenResponse = {
 
 export type Token = TokenResponse & {
   exp: number;
+  refresh_exp: number;
 };

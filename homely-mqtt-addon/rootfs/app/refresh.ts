@@ -5,8 +5,8 @@ import { discover, lockStatesWithoutValue } from './entities/discover';
 import { gateway } from './entities/gateway';
 import { getAndCreateEntities } from './entities/entities';
 import {
-  publish,
   publishEntityChanges,
+  publishOnline,
 } from './entities/publish-entity-changes';
 import { Device, Home } from './models/home';
 import { checkHome } from './utils/api-changes';
@@ -63,7 +63,7 @@ export async function updateAndCreateEntities(
   for (const dev of discoveredDevices) {
     // If Homely drops or renames the field, keep what we have
     if (typeof dev.online === 'boolean') {
-      publish(dev.availability_topic, dev.online ? 'online' : 'offline');
+      publishOnline(dev.device_id, dev.availability_topic, dev.online);
     }
   }
   await getAndCreateEntities(discoveredDevices, gatewayFeature);

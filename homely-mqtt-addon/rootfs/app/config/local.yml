@@ -31,9 +31,3 @@ homely:
 
 # One of: fatal, error, warn, info, debug, trace, silent. Defaults to info if not provided.
 logLevel: info
-
-polling:
-  # Crontab schedule for polling via rest. Websocket is always connected, so this is just meant as a fallback.
-  # If not specified, defaults to every 30 minutes
-  schedule: "*/5 * * * *"
-
