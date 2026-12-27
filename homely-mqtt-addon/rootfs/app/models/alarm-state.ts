@@ -1,9 +1,9 @@
 /**
  * Alarm states known to be used by Homely.
  *
- * ARMED_PARTLY is what Homely's API documentation lists for "partly armed".
- * ARMED_STAY is what other integrations report for the same mode. Both are kept
- * because neither has been ruled out.
+ * ARMED_STAY and ARM_STAY_PENDING have been seen from Homely when arming partly.
+ * The other ARM_*_PENDING states are what other integrations list. ARMED_PARTLY
+ * and the other spellings of the pending states haven't been ruled out.
  */
 export type AlarmState =
   | 'DISARMED'
@@ -13,6 +13,10 @@ export type AlarmState =
   | 'ARMED_STAY'
   | 'BREACHED'
   | 'ALARM_PENDING'
+  | 'ARM_PENDING'
+  | 'ARM_STAY_PENDING'
+  | 'ARM_NIGHT_PENDING'
+  | 'ARM_AWAY_PENDING'
   | 'ALARM_STAY_PENDING'
   | 'ARMED_NIGHT_PENDING'
   | 'ARMED_AWAY_PENDING';
@@ -49,6 +53,10 @@ export const HomelyAlarmStateToHomeAssistant: Record<
   ARMED_STAY: 'armed_home',
   BREACHED: 'triggered',
   ALARM_PENDING: 'pending',
+  ARM_PENDING: 'arming',
+  ARM_STAY_PENDING: 'arming',
+  ARM_NIGHT_PENDING: 'arming',
+  ARM_AWAY_PENDING: 'arming',
   ALARM_STAY_PENDING: 'arming',
   ARMED_NIGHT_PENDING: 'arming',
   ARMED_AWAY_PENDING: 'arming',
