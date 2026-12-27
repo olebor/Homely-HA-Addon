@@ -85,7 +85,7 @@ NODE_CONFIG='{"mqtt":{"enabled":false}}' npm start
 3. Add it to `exampleHome()` in `test/helpers.ts`, and to the expected entities in `test/bridge.test.ts`.
 4. Add it to the entity table in `DOCS.md`.
 
-`publish()` turns booleans into `ON` / `OFF`. Check what `ON` means for the device class: locks are inverted in `discoveryPayload`.
+`publish()` turns booleans into `ON` / `OFF`. Check what `ON` means for the device class, and set `inverted` if Homely's `true` is Home Assistant's off, as for locks and their doors. Set `unknownWithoutValue` on new lock sensors, so that they don't keep an old state when Homely stops sending one: `lockStatesWithoutValue` in `entities/discover.ts` handles values that are missing from a poll, and only knows locks. The older sensors keep the last state, and changing that is up to the maintainer.
 
 ## Tests
 

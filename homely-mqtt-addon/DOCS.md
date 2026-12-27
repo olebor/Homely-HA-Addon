@@ -41,11 +41,18 @@ Every Homely device with at least one supported sensor becomes a device in Home 
 | Temperature | Sensor, in °C |
 | Lock, such as Yale Doorman | Binary sensor (lock), shown as Locked or Unlocked |
 | Last lock event | Diagnostic sensor |
+| Door position from a lock | Binary sensor (door), shown as Open or Closed |
+| Broken lock | Binary sensor (problem) |
+| Lock settings and error code | Diagnostic binary sensor for auto lock, and sensors for the auto relock time, sound volume and error code. The time and volume are shown as Homely sends them, because it doesn't document their unit or scale. |
 | HAN plug | Sensors for consumption, production and demand. Not tested yet. |
 | Battery | Diagnostic binary sensors for low battery and defect battery, and a sensor for the voltage |
 | Signal | Diagnostic sensors for the signal strength (dBm) and the network address |
 
-Thermostats and a lock's door position are not supported yet. A device that only has unsupported data, such as a thermostat, doesn't show up.
+Which of the lock's entities you get depends on what Homely sends for your lock. The door position, broken, settings and error code become unknown if Homely stops sending them. They are known from a Yale Doorman V2N and not tested on other locks, so check that the door entity follows your door before you rely on it.
+
+While the add-on is stopped or can't reach Homely, all entities except the alarm panel keep their last state, including the lock and its door.
+
+Thermostats are not supported yet. A device that only has unsupported data, such as a thermostat, doesn't show up.
 
 Changes arrive live over Homely's websocket. The add-on also asks Homely for everything every 5 minutes, and each time it connects to Homely or the broker.
 

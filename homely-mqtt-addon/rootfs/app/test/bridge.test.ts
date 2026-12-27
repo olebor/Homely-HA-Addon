@@ -3,6 +3,7 @@ import { afterEach, before, beforeEach, mock, test } from 'node:test';
 import { init } from '../db/init';
 import { handleEvent } from '../homely/handle-event';
 import { updateAndCreateEntities } from '../refresh';
+import { sensors } from '../sensors';
 import { resetApiChanges } from '../utils/api-changes';
 import { monotonicNow } from '../utils/clock';
 import { brokerUrl, mqttClient } from '../utils/mqtt';
@@ -66,6 +67,12 @@ test('announces entities with unchanged topics and ids', async () => {
       entity('binary_sensor', 'flood', 'Flood'),
       entity('binary_sensor', 'lock', 'lock'),
       entity('sensor', 'lock', 'lock_event'),
+      entity('binary_sensor', 'lock', 'door'),
+      entity('binary_sensor', 'lock', 'broken'),
+      entity('binary_sensor', 'lock', 'auto_lock'),
+      entity('sensor', 'lock', 'auto_relock_time'),
+      entity('sensor', 'lock', 'sound_volume'),
+      entity('sensor', 'lock', 'error_code'),
     ].sort()
   );
   assert.equal(mqtt.last('homely/loc-1-lock/lock/state'), 'ON');
@@ -100,6 +107,11 @@ for (const [device, feature, state, value, topic, payload] of [
   ['contact', 'battery', 'low', true, 'battery_low', 'ON'],
   ['lock', 'lock', 'state', false, 'lock', 'OFF'],
   ['lock', 'report', 'event', 'closed', 'lock_event', 'closed'],
+  ['lock', 'report', 'Broken', true, 'broken', 'ON'],
+  ['lock', 'report', 'autolock', true, 'auto_lock', 'ON'],
+  ['lock', 'report', 'errorcode', 'closed', 'error_code', 'closed'],
+  ['lock', 'lock', 'autorelocktime', 1, 'auto_relock_time', '1'],
+  ['lock', 'lock', 'soundvolume', 0, 'sound_volume', '0'],
 ] as const) {
   test(`websocket ${feature}.${state} reaches its entity`, async () => {
     await change(device, feature, state, value);
@@ -107,6 +119,178 @@ for (const [device, feature, state, value, topic, payload] of [
     assert.doesNotMatch(log.lines.join(), /closed/);
   });
 }
+
+/** What Home Assistant makes of the last state: on, off or unknown. */
+const shown = (name: string, id: string) => {
+  const config = JSON.parse(
+    mqtt.last(`homeassistant/binary_sensor/${id}-lock/${name}/config`)!
+  );
+  const payload = mqtt.last(config.state_topic);
+  if (payload === (config.payload_on ?? 'ON')) return 'on';
+  if (payload === (config.payload_off ?? 'OFF')) return 'off';
+  assert.equal(payload, 'None');
+  return 'unknown';
+};
+
+test('a lock and its door never look safer than they are', async () => {
+  const home = exampleHome('DISARMED', 'loc-7');
+  const { lock, report } = home.devices[4].features;
+  for (const locked of [true, false]) {
+    for (const closed of [true, false]) {
+      lock.states.state.value = locked;
+      report.states.doorclosed.value = closed;
+      report.states.Broken.value = closed;
+      await poll(home);
+      // On is unlocked, open and problem
+      assert.equal(shown('lock', 'loc-7'), locked ? 'off' : 'on');
+      assert.equal(shown('door', 'loc-7'), closed ? 'off' : 'on');
+      assert.equal(shown('broken', 'loc-7'), closed ? 'on' : 'off');
+    }
+  }
+});
+
+/** With a value if it keeps the last state. */
+const lockStates: Array<[string, string?]> = [
+  ['lock', 'ON'],
+  ['door'],
+  ['broken'],
+  ['auto_lock'],
+  ['auto_relock_time'],
+  ['sound_volume'],
+  ['error_code'],
+];
+const unusable = [null, undefined, 'true', 'ON', 'OFF', 1, 0, {}, []];
+test('a lock state without a usable value becomes unknown', async () => {
+  const home = exampleHome('DISARMED', 'loc-8');
+  const { states } = home.devices[4].features.report;
+  const event = (value: unknown) =>
+    handleEvent(
+      {
+        type: 'device-state-changed',
+        data: {
+          deviceId: 'loc-8-lock',
+          changes: [{ feature: 'report', stateName: 'doorclosed', value }],
+        },
+      },
+      'loc-8'
+    );
+  for (const value of unusable) {
+    states.doorclosed = { value: true };
+    await poll(home);
+    assert.equal(shown('door', 'loc-8'), 'off');
+    states.doorclosed = { value };
+    await poll(home);
+    assert.equal(shown('door', 'loc-8'), 'unknown', `poll ${value}`);
+    await event(true);
+    assert.equal(shown('door', 'loc-8'), 'off');
+    await event(value);
+    assert.equal(shown('door', 'loc-8'), 'unknown', `event ${value}`);
+  }
+  // Gone altogether
+  for (const remove of [
+    () => (states.doorclosed = {}),
+    () => delete states.doorclosed,
+    () => delete home.devices[4].features.report,
+    () => delete home.devices[4].features,
+  ]) {
+    await event(true);
+    assert.equal(shown('door', 'loc-8'), 'off');
+    remove();
+    await poll(home);
+    assert.equal(shown('door', 'loc-8'), 'unknown', String(remove));
+  }
+  for (const [name, value] of lockStates) {
+    const last = mqtt.last(`homely/loc-8-lock/${name}/state`);
+    assert.equal(last, value ?? 'None', name);
+  }
+});
+
+test('older sensors keep their last state without a value', async () => {
+  await change('lock', 'lock', 'state', null);
+  await change('contact', 'alarm', 'alarm', null);
+  assert.deepEqual(mqtt.published, []);
+});
+
+test('lock entities have the right class, category and polarity', async () => {
+  await poll(exampleHome('DISARMED', 'loc-10'));
+  const describe = (type: string, name: string) => {
+    const c = JSON.parse(
+      mqtt.last(`homeassistant/${type}/loc-10-lock/${name}/config`)!
+    );
+    // Only what is set. A unit or state class would be a guess.
+    return [
+      c.device_class,
+      c.entity_category,
+      c.payload_on && `on=${c.payload_on} off=${c.payload_off}`,
+      c.unit_of_measurement,
+      c.state_class,
+    ].filter(Boolean);
+  };
+  const inverted = 'on=OFF off=ON';
+  assert.deepEqual(describe('binary_sensor', 'lock'), ['lock', inverted]);
+  assert.deepEqual(describe('binary_sensor', 'door'), ['door', inverted]);
+  assert.deepEqual(describe('binary_sensor', 'broken'), ['problem']);
+  assert.deepEqual(describe('binary_sensor', 'auto_lock'), ['diagnostic']);
+  for (const name of ['auto_relock_time', 'sound_volume', 'error_code']) {
+    assert.deepEqual(describe('sensor', name), ['diagnostic']);
+  }
+});
+
+test('a poll without a value does not overwrite a newer live one', async () => {
+  const home = exampleHome('DISARMED', 'loc-1');
+  await poll(home);
+  const requestedAt = monotonicNow();
+  await change('lock', 'report', 'doorclosed', false);
+  delete home.devices[4].features.report;
+  await updateAndCreateEntities(home, requestedAt, 'loc-1');
+  assert.equal(mqtt.last('homely/loc-1-lock/door/state'), 'OFF'); // open
+});
+
+test('lock states without a value are unknown from the first poll', async () => {
+  // As after a restart: the broker can still have a "closed" from before it
+  for (const [id, report] of [
+    ['loc-9', { doorclosed: { value: null }, Broken: {} }],
+    ['loc-11', undefined],
+  ] as const) {
+    const home = exampleHome('DISARMED', id);
+    const { features } = home.devices[4];
+    features.lock.states = { state: { value: true }, soundvolume: {} };
+    if (report) features.report.states = report;
+    else delete features.report;
+    await poll(home);
+    for (const [name, value] of lockStates) {
+      const last = mqtt.last(`homely/${id}-lock/${name}/state`);
+      assert.equal(last, value ?? 'None', name);
+      const created = mqtt.published.some((p) =>
+        p.topic.endsWith(`/${id}-lock/${name}/config`)
+      );
+      assert.equal(created, name === 'lock', name);
+    }
+    // Also without the lock feature
+    mqtt.clear();
+    const other = exampleHome('DISARMED', `${id}-b`);
+    delete other.devices[4].features.lock;
+    delete other.devices[4].features.report.states.doorclosed;
+    await poll(other);
+    assert.equal(mqtt.last(`homely/${id}-b-lock/door/state`), 'None');
+    const others = mqtt.published.filter((p) => p.payload === 'None');
+    assert.ok(others.every((p) => p.topic.includes('-lock/')));
+  }
+});
+
+test('sensors do not share ids, topics or names', () => {
+  // The known exception: contact or motion, smoke and flood share a suffix
+  const others = sensors.filter((s) => s.deviceSuffix !== 'alarm');
+  assert.equal(others.length, sensors.length - 3);
+  const all = others.map((s) => ('name' in s ? s.name : ''));
+  const unique = (values: string[]) =>
+    assert.equal(new Set(values).size, values.length, values.join());
+  unique(
+    [...all, 'contact', 'motion', 'fire', 'flood'].map((n) => n.toLowerCase())
+  );
+  unique([...others.map((s, i) => s.deviceSuffix ?? all[i]), 'alarm']);
+  unique(sensors.map((s) => s.path));
+});
 
 test('a broken device does not stop the alarm state or other devices', async () => {
   const home = exampleHome('ARMED_NIGHT');
@@ -154,8 +338,9 @@ test('an alarm event with an unexpected location is still used', async () => {
 });
 
 test('does not log private values of a changed type', async () => {
+  const states = ['event', 'errorcode', 'added', 'deleted', 'unknowncard'];
   for (const value of [['secret'], { a: 'secret' }, 'secret', 4711]) {
-    await change('lock', 'report', 'event', value);
+    for (const state of states) await change('lock', 'report', state, value);
   }
   assert.doesNotMatch(log.lines.join(), /secret|4711/);
 });

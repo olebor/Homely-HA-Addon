@@ -17,7 +17,7 @@ A Home Assistant add-on that brings your [Homely](https://www.homely.no) alarm a
 
 - **Alarm panel** that follows your Homely alarm: disarmed, armed (away, night or partly), arming, pending and triggered
 - **Sensors** for doors and windows, motion, smoke, flood, tamper and temperature
-- **Locks** such as Yale Doorman, with locked/unlocked and the last lock event
+- **Locks** such as Yale Doorman, with locked/unlocked, the last lock event and, if the lock sends it, door open/closed, problems and settings
 - **Energy** from the HAN plug: consumption, production and demand (not tested yet)
 - **Diagnostics**: low or defect battery, battery voltage and signal strength
 - **Live updates** over Homely's websocket, with a full poll every 5 minutes as a fallback

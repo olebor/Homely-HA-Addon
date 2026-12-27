@@ -89,8 +89,31 @@ export function exampleHome(alarmState: unknown = 'DISARMED', id = 'loc-1') {
         alarm: { states: { flood: state(false) } },
       }),
       device('lock', 'Lock', {
-        lock: { states: { state: state(true) } },
-        report: { states: { event: state('opened') } },
+        lock: {
+          states: {
+            state: state(true),
+            autorelocktime: state(0),
+            soundvolume: state(1),
+            language: state('en'),
+          },
+        },
+        report: {
+          states: {
+            event: state('opened'),
+            doorclosed: state(true),
+            Broken: state(false),
+            autolock: state(false),
+            errorcode: state('Success'),
+            added: state('text about a code'),
+            deleted: {},
+            unknowncard: {},
+            locked: state(true),
+            lowbat: state(false),
+            securesensor: state(false),
+            lockmodel: state('model'),
+            partofalarm: state(false),
+          },
+        },
       }),
     ],
   } as any;

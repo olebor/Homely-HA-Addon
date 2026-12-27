@@ -48,6 +48,27 @@ test('null values and an empty location are normal', () => {
   );
 });
 
+test('states that are often empty give no findings until they lose a value', () => {
+  const home = exampleHome();
+  const { tamper } = home.devices[0].features.alarm.states;
+  const { added } = home.devices[4].features.report.states;
+  home.devices[0].features.alarm.states.tamper = {};
+  home.devices[4].features.report.states.added = {};
+  checkHome(home);
+  home.devices[0].features.alarm.states.tamper = tamper;
+  home.devices[4].features.report.states.added = added;
+  checkHome(home);
+  assert.deepEqual(log.changes(), []);
+  for (const state of ['added', 'deleted', 'unknowncard']) {
+    checkState('report', state, 'text about a code');
+  }
+  assert.deepEqual(log.changes(), []);
+  home.devices[0].features.alarm.states.tamper = {};
+  checkHome(home);
+  assert.equal(log.changes().length, 1);
+  assert.match(log.changes()[0], /"alarm.tamper" no longer has a value/);
+});
+
 const cases: Array<[string, (home: any) => void, RegExp]> = [
   [
     'new state',
@@ -90,6 +111,16 @@ const cases: Array<[string, (home: any) => void, RegExp]> = [
     /"battery.low" has no "value"/,
   ],
   [
+    'renamed value of an often empty state',
+    (h) => (h.devices[0].features.alarm.states.tamper = { val: 'secret' }),
+    /"alarm.tamper" has no "value"/,
+  ],
+  [
+    'null instead of an often empty state',
+    (h) => (h.devices[0].features.alarm.states.tamper = null),
+    /"alarm.tamper" has no "value"/,
+  ],
+  [
     'new field',
     (h) => (h.devices[0].firmware = 'secret'),
     /New field "firmware" in device/,
@@ -108,10 +139,12 @@ test('reports a state that stops having a value', () => {
   const home = exampleHome();
   checkHome(home);
   delete home.devices[0].features.battery.states.voltage;
+  delete home.devices[4].features.report.states.doorclosed;
   checkHome(home);
   checkHome(home);
-  assert.equal(log.changes().length, 1);
-  assert.match(log.changes()[0], /"battery.voltage" no longer has a value/);
+  assert.equal(log.changes().length, 2);
+  assert.match(log.changes()[0], /"battery.voltage" no longer .* keeps the/);
+  assert.match(log.changes()[1], /"report.doorclosed" no longer .* unknown/);
 });
 
 test('reports unexpected locations', () => {

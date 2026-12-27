@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.1.0
+
+More information from locks. Existing entities, topics, ids and options are unchanged.
+
+### New entities
+
+You get these for a lock if Homely sends them. Which ones differ between locks.
+
+- **Door**: whether the door is open or closed
+- **Broken**: on when the lock reports a problem
+- Diagnostics: **Auto lock**, **Auto relock time**, **Sound volume** and **Error code**. The relock time and the volume are shown as Homely sends them, without a unit, because Homely doesn't document what the numbers mean.
+
+These entities become **unknown** if Homely stops sending a value, so that an old "closed" doesn't look current.
+
+If you go back to an older version, these entities stay in Home Assistant and keep showing their last state, because the older version doesn't update them. Don't rely on them there.
+
+The fields are known from a Yale Doorman V2N and haven't been tested on other locks. Before you use **Door** in an automation, open and close the door and check that it follows. If it doesn't, please open an issue.
+
+### Fewer log lines
+
+- No more daily `[API change]` lines about lock fields that the add-on knows but doesn't use, or about tamper and code fields that Homely normally sends empty.
+
 ## 2.0.1
 
 Entities, topics, ids and options are unchanged.
